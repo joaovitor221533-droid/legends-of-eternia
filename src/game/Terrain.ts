@@ -24,11 +24,12 @@ export function getTerrainHeight(region: RegionDef, x: number, z: number): numbe
     h *= 0.35;
   }
 
-  // Flatten village plaza
+  // Flatten village plateau (wider for expanded Vila Aurora city!)
+  const isExpandedCity = region.biome === 'forest';
   const dvx = x - region.villageCenter[0];
   const dvz = z - region.villageCenter[1];
   const dVillage = Math.hypot(dvx, dvz);
-  const villageFlat = 1 - smoothstep(14, 26, dVillage);
+  const villageFlat = 1 - smoothstep(isExpandedCity ? 34 : 15, isExpandedCity ? 48 : 26, dVillage);
   h = h * (1 - villageFlat) + 0.1 * villageFlat;
 
   // Flatten boss arena
@@ -38,32 +39,32 @@ export function getTerrainHeight(region: RegionDef, x: number, z: number): numbe
   const bossFlat = 1 - smoothstep(14, 24, dBoss);
   h = h * (1 - bossFlat) + 0.3 * bossFlat;
 
-  // Flatten main road running north from village to boss arena
+  // Flatten main road running north from village to boss arena (and south toward bridge)
   const dRoad = Math.abs(x);
-  if (z < 12 && z > -70) {
-    const roadFlat = 1 - smoothstep(3.2, 7.5, dRoad);
-    h = h * (1 - roadFlat * 0.85) + 0.15 * (roadFlat * 0.85);
+  if (z < (isExpandedCity ? 46 : 16) && z > region.bossArena[1] - 4) {
+    const roadFlat = 1 - smoothstep(3.5, 8.0, dRoad);
+    h = h * (1 - roadFlat * 0.88) + 0.14 * (roadFlat * 0.88);
   }
 
-  // River bed across southern-mid valley for forest/autumn
+  // River bed across southern valley (shifted south in forest so expanded Vila Aurora sits on dry ground!)
   if (region.biome === 'forest' || region.biome === 'autumn') {
-    const riverZ = 22 + Math.sin(x * 0.07) * 7;
+    const riverZ = (region.biome === 'forest' ? 40 : 22) + Math.sin(x * 0.06) * 6;
     const dRiver = Math.abs(z - riverZ);
-    const bridgeMask = 1 - smoothstep(4, 7.5, Math.abs(x));
-    const riverCut = (1 - smoothstep(3.2, 8.5, dRiver)) * (1 - bridgeMask * 0.9);
+    const bridgeMask = 1 - smoothstep(4.5, 8.5, Math.abs(x));
+    const riverCut = (1 - smoothstep(3.2, 8.5, dRiver)) * (1 - bridgeMask * 0.92);
     h -= riverCut * 2.2;
   }
 
-  // Natural mountain border rim so player stays inside the open-world zone
-  const rim = smoothstep(half - 16, half + 6, distEdge);
-  h += rim * 16;
+  // Natural mountain border rim so player stays inside the expanded open-world zone
+  const rim = smoothstep(half - 18, half + 8, distEdge);
+  h += rim * 18;
 
   return h;
 }
 
-export function createTerrainMesh(region: RegionDef, segments = 96): THREE.Group {
+export function createTerrainMesh(region: RegionDef, segments = 112): THREE.Group {
   const group = new THREE.Group();
-  const totalSize = region.size + 48;
+  const totalSize = region.size + 68;
   const geo = new THREE.PlaneGeometry(totalSize, totalSize, segments, segments);
   geo.rotateX(-Math.PI / 2);
 
@@ -73,6 +74,7 @@ export function createTerrainMesh(region: RegionDef, segments = 96): THREE.Group
   const cPath = new THREE.Color(region.biome === 'citadel' ? 0xcfd3e8 : region.biome === 'snow' ? 0xd9e8f5 : 0xf2dfc0);
   const cRock = new THREE.Color(region.biome === 'snow' ? 0xa3b9cf : region.biome === 'desert' ? 0xc99672 : 0x8f9ab0);
   const cTemp = new THREE.Color();
+  const isCity = region.biome === 'forest';
 
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i);
@@ -83,15 +85,13 @@ export function createTerrainMesh(region: RegionDef, segments = 96): THREE.Group
     const n = (Math.sin(x * 0.14) * Math.cos(z * 0.14) + 1) * 0.5;
     cTemp.copy(cBase).multiplyScalar(0.88 + n * 0.22);
 
-    // Subtle sunlit road & village warm tinting
     const dVillage = Math.hypot(x - region.villageCenter[0], z - region.villageCenter[1]);
-    const roadMask = z < 16 && z > -70 ? 1 - smoothstep(2.6, 5.2, Math.abs(x)) : 0;
-    const villageMask = 1 - smoothstep(9, 15, dVillage);
-    cTemp.lerp(cPath, Math.max(roadMask * 0.5, villageMask * 0.4));
+    const roadMask = z < (isCity ? 46 : 16) && z > region.bossArena[1] - 4 ? 1 - smoothstep(2.8, 5.5, Math.abs(x)) : 0;
+    const villageMask = 1 - smoothstep(isCity ? 26 : 9, isCity ? 36 : 15, dVillage);
+    cTemp.lerp(cPath, Math.max(roadMask * 0.45, villageMask * 0.35));
 
-    // Distant cliffs
-    if (y > 4.2) {
-      cTemp.lerp(cRock, Math.min(1, (y - 4.2) / 6));
+    if (y > 4.4) {
+      cTemp.lerp(cRock, Math.min(1, (y - 4.4) / 6));
     }
 
     colors[i * 3] = cTemp.r;
@@ -102,8 +102,10 @@ export function createTerrainMesh(region: RegionDef, segments = 96): THREE.Group
   geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   geo.computeVertexNormals();
 
-  // Painterly tiled anime ground texture!
+  // Painterly tiled anime ground texture scaled proportionally to world size!
   const groundTex = createGroundTexture(region.biome);
+  const rep = Math.round(totalSize / 12);
+  groundTex.repeat.set(rep, rep);
   const mat = new THREE.MeshStandardMaterial({
     map: groundTex,
     vertexColors: true,
@@ -115,21 +117,21 @@ export function createTerrainMesh(region: RegionDef, segments = 96): THREE.Group
   terrain.receiveShadow = true;
   group.add(terrain);
 
-  // Mondstadt-style golden cobblestone circular village plaza + paved avenue!
+  // Mondstadt-style golden cobblestone circular village plaza + paved avenues!
   const cobbleTint = region.biome === 'citadel' ? '#8c93b5' : region.biome === 'snow' ? '#c9d9eb' : '#e0cfa8';
   const mortarTint = region.biome === 'citadel' ? '#565b78' : region.biome === 'snow' ? '#95adc7' : '#a89670';
   const cobbleTex = createCobbleTexture(cobbleTint, mortarTint);
   const plazaMat = new THREE.MeshStandardMaterial({ map: cobbleTex, roughness: 0.85, metalness: 0.05 });
 
-  const plaza = new THREE.Mesh(new THREE.CircleGeometry(15.5, 48), plazaMat);
+  const plazaR = isCity ? 18.5 : 15.5;
+  const plaza = new THREE.Mesh(new THREE.CircleGeometry(plazaR, 48), plazaMat);
   plaza.rotation.x = -Math.PI / 2;
   plaza.position.set(region.villageCenter[0], 0.16, region.villageCenter[1]);
   plaza.receiveShadow = true;
   group.add(plaza);
 
-  // Stone border curb ring around Mondstadt plaza
   const curb = new THREE.Mesh(
-    new THREE.RingGeometry(15.1, 15.9, 48),
+    new THREE.RingGeometry(plazaR - 0.4, plazaR + 0.4, 48),
     new THREE.MeshStandardMaterial({ color: region.biome === 'citadel' ? 0x9aa2c4 : 0xebe0ca, roughness: 0.75 })
   );
   curb.rotation.x = -Math.PI / 2;
@@ -137,22 +139,39 @@ export function createTerrainMesh(region: RegionDef, segments = 96): THREE.Group
   curb.receiveShadow = true;
   group.add(curb);
 
-  // Paved cobblestone road running north toward boss arena
+  // Paved north-south avenue connecting boss shrine -> plaza -> southern market & bridge
+  const roadLen = Math.abs(region.bossArena[1]) + (isCity ? 38 : 0);
+  const roadCenterZ = (region.bossArena[1] + (isCity ? 38 : 0)) * 0.5;
   const roadTex = cobbleTex.clone();
   roadTex.needsUpdate = true;
-  roadTex.repeat.set(1.5, 11);
+  roadTex.repeat.set(1.5, Math.round(roadLen / 5));
   const road = new THREE.Mesh(
-    new THREE.PlaneGeometry(5.6, 52),
+    new THREE.PlaneGeometry(6.0, roadLen),
     new THREE.MeshStandardMaterial({ map: roadTex, roughness: 0.85 })
   );
   road.rotation.x = -Math.PI / 2;
-  road.position.set(0, 0.19, -34);
+  road.position.set(0, 0.19, roadCenterZ);
   road.receiveShadow = true;
   group.add(road);
 
+  // East-West town street in expanded Vila Aurora
+  if (isCity) {
+    const ewTex = cobbleTex.clone();
+    ewTex.needsUpdate = true;
+    ewTex.repeat.set(14, 1.5);
+    const ewRoad = new THREE.Mesh(
+      new THREE.PlaneGeometry(68, 5.2),
+      new THREE.MeshStandardMaterial({ map: ewTex, roughness: 0.85 })
+    );
+    ewRoad.rotation.x = -Math.PI / 2;
+    ewRoad.position.set(0, 0.185, 0);
+    ewRoad.receiveShadow = true;
+    group.add(ewRoad);
+  }
+
   // Instanced swaying anime 3D grass tufts (single draw call for iPhone Safari 60fps!)
   if (region.biome === 'forest' || region.biome === 'autumn') {
-    const grassCount = 460;
+    const grassCount = isCity ? 680 : 460;
     const tuftGeo = new THREE.ConeGeometry(0.18, 0.78, 3);
     tuftGeo.translate(0, 0.36, 0);
     const grassColor = region.biome === 'autumn' ? 0xefb948 : 0x76d156;
@@ -164,13 +183,14 @@ export function createTerrainMesh(region: RegionDef, segments = 96): THREE.Group
     });
     const inst = new THREE.InstancedMesh(tuftGeo, grassMat, grassCount);
     const dummy = new THREE.Object3D();
+    const minGrassR = isCity ? 38 : 17;
     let placed = 0;
-    for (let i = 0; i < grassCount * 2 && placed < grassCount; i++) {
-      const gx = (Math.sin(i * 12.9898) * 43758.5453 % 1) * (region.size - 24);
-      const gz = (Math.cos(i * 78.233) * 24634.6345 % 1) * (region.size - 24);
+    for (let i = 0; i < grassCount * 3 && placed < grassCount; i++) {
+      const gx = (Math.sin(i * 12.9898) * 43758.5453 % 1) * (region.size - 28);
+      const gz = (Math.cos(i * 78.233) * 24634.6345 % 1) * (region.size - 28);
       const dV = Math.hypot(gx - region.villageCenter[0], gz - region.villageCenter[1]);
       const dB = Math.hypot(gx - region.bossArena[0], gz - region.bossArena[1]);
-      if (dV < 17 || dB < 16 || Math.abs(gx) < 4.5 && gz < 10 && gz > -68) continue;
+      if (dV < minGrassR || dB < 16 || (Math.abs(gx) < 5 && gz < 44 && gz > region.bossArena[1])) continue;
       const gy = getTerrainHeight(region, gx, gz);
       if (gy < region.waterLevel + 0.35) continue;
       dummy.position.set(gx, gy - 0.05, gz);

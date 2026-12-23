@@ -76,7 +76,7 @@ export class SkyAndWeather {
         }
       `,
     });
-    this.skyMesh = new THREE.Mesh(new THREE.SphereGeometry(340, 28, 18), this.skyMat);
+    this.skyMesh = new THREE.Mesh(new THREE.SphereGeometry(480, 28, 18), this.skyMat);
     scene.add(this.skyMesh);
 
     // Sun / Moon orb

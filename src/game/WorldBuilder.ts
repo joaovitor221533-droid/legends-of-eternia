@@ -41,7 +41,80 @@ export interface BuiltWildlife {
 export interface ObstacleCollider {
   x: number;
   z: number;
+  /** Circle radius (used when hw/hd are omitted). */
   r: number;
+  /** Optional oriented box half-width (local X) for accurate wall/building/stall collision. */
+  hw?: number;
+  /** Optional oriented box half-depth (local Z). */
+  hd?: number;
+  /** Optional Y rotation in radians for oriented box colliders. */
+  rotY?: number;
+}
+
+/**
+ * Resolves a circle entity against both circular and oriented-box (OBB) colliders.
+ * Runs 2 passes so corners between adjacent walls/buildings never push entities through.
+ */
+export function resolveObstacleColliders(
+  x: number,
+  z: number,
+  entityR: number,
+  colliders: ObstacleCollider[]
+): { x: number; z: number } {
+  let px = x;
+  let pz = z;
+  for (let pass = 0; pass < 2; pass++) {
+    for (const c of colliders) {
+      if (c.hw !== undefined && c.hd !== undefined) {
+        const dx = px - c.x;
+        const dz = pz - c.z;
+        const rot = c.rotY ?? 0;
+        const cos = Math.cos(rot);
+        const sin = Math.sin(rot);
+        // World -> box local (inverse rotation by -rotY)
+        const lx = dx * cos - dz * sin;
+        const lz = dx * sin + dz * cos;
+        const clx = Math.max(-c.hw, Math.min(c.hw, lx));
+        const clz = Math.max(-c.hd, Math.min(c.hd, lz));
+        const ex = lx - clx;
+        const ez = lz - clz;
+        const d = Math.hypot(ex, ez);
+        if (d < entityR) {
+          let nlx = lx;
+          let nlz = lz;
+          if (d > 0.0001) {
+            nlx = clx + (ex / d) * entityR;
+            nlz = clz + (ez / d) * entityR;
+          } else {
+            const penX = c.hw - Math.abs(lx);
+            const penZ = c.hd - Math.abs(lz);
+            if (penX < penZ) {
+              nlx = (lx >= 0 ? 1 : -1) * (c.hw + entityR);
+            } else {
+              nlz = (lz >= 0 ? 1 : -1) * (c.hd + entityR);
+            }
+          }
+          // Box local -> world (forward rotation by +rotY)
+          px = c.x + nlx * cos + nlz * sin;
+          pz = c.z - nlx * sin + nlz * cos;
+        }
+      } else {
+        const dx = px - c.x;
+        const dz = pz - c.z;
+        const d = Math.hypot(dx, dz);
+        const minR = c.r + entityR;
+        if (d < minR) {
+          if (d > 0.0001) {
+            px = c.x + (dx / d) * minR;
+            pz = c.z + (dz / d) * minR;
+          } else {
+            px = c.x + minR;
+          }
+        }
+      }
+    }
+  }
+  return { x: px, z: pz };
 }
 
 export interface BuiltWorld {
@@ -259,7 +332,7 @@ export class WorldBuilder {
       url: string,
       x: number,
       z: number,
-      opts: { scale?: number; targetHeight?: number; rotY?: number; colliderR?: number; tint?: number; useToon?: boolean; yOffset?: number; emissive?: number; emissiveIntensity?: number } = {}
+      opts: { scale?: number; targetHeight?: number; rotY?: number; colliderR?: number; autoBox?: boolean | number; tint?: number; useToon?: boolean; yOffset?: number; emissive?: number; emissiveIntensity?: number } = {}
     ): Promise<THREE.Group | null> => {
       try {
         const inst = await this.assets.instantiate(url, {
@@ -273,12 +346,36 @@ export class WorldBuilder {
           emissiveIntensity: opts.emissiveIntensity,
         });
         const y = getTerrainHeight(region, x, z) + (opts.yOffset ?? 0);
+        const rotY = opts.rotY ?? 0;
         inst.root.position.set(x, y, z);
-        inst.root.rotation.y = opts.rotY ?? 0;
-        group.add(inst.root);
-        if (opts.colliderR && opts.colliderR > 0) {
+        inst.root.rotation.y = 0;
+        inst.root.updateMatrixWorld(true);
+        if (opts.autoBox) {
+          const box = new THREE.Box3().setFromObject(inst.root);
+          const sz = new THREE.Vector3();
+          const ctr = new THREE.Vector3();
+          box.getSize(sz);
+          box.getCenter(ctr);
+          const shrink = typeof opts.autoBox === 'number' ? opts.autoBox : 0.88;
+          const hw = Math.max(0.35, sz.x * 0.5 * shrink);
+          const hd = Math.max(0.35, sz.z * 0.5 * shrink);
+          const dxLocal = ctr.x - x;
+          const dzLocal = ctr.z - z;
+          const cos = Math.cos(rotY);
+          const sin = Math.sin(rotY);
+          colliders.push({
+            x: x + dxLocal * cos + dzLocal * sin,
+            z: z - dxLocal * sin + dzLocal * cos,
+            r: Math.max(hw, hd),
+            hw,
+            hd,
+            rotY,
+          });
+        } else if (opts.colliderR && opts.colliderR > 0) {
           colliders.push({ x, z, r: opts.colliderR });
         }
+        inst.root.rotation.y = rotY;
+        group.add(inst.root);
         return inst.root;
       } catch {
         return null;
@@ -293,7 +390,7 @@ export class WorldBuilder {
       bonfireLights.push(pl);
     };
 
-    onProgress?.(35, 'Ergendo cidades, moinhos, fontes e salões...');
+    onProgress?.(35, 'Ergendo cidades, moinhos, torres e mercados...');
 
     // ==================== BIOME ARCHITECTURE (Mondstadt-style!) ====================
     if (region.biome === 'forest') {
@@ -301,46 +398,122 @@ export class WorldBuilder {
       const fountain = buildGrandFountain(animatedWaterMats, spinObjects);
       fountain.position.set(0, getTerrainHeight(region, 0, 1.2) + 0.14, 1.2);
       group.add(fountain);
-      colliders.push({ x: 0, z: 1.2, r: 3.1 });
+      colliders.push({ x: 0, z: 1.2, r: 3.3 });
 
       // Explorable open-archway Guild Hall / Tavern courtyard on the east edge of the plaza!
+      // Front stays wide open along -X so the player can walk right inside, while walls/counter/columns block.
       const hall = buildExplorableHall(cobbleTex);
-      hall.position.set(20, getTerrainHeight(region, 20, -1), -1);
+      const hallX = 22.5;
+      const hallZ = -0.5;
+      hall.position.set(hallX, getTerrainHeight(region, hallX, hallZ), hallZ);
       hall.rotation.y = -Math.PI / 2;
       group.add(hall);
-      colliders.push({ x: 23.6, z: -1, r: 1.2 });
+      colliders.push(
+        { x: hallX + 3.8, z: hallZ, r: 4.5, hw: 0.35, hd: 4.55 }, // back wall
+        { x: hallX + 2.0, z: hallZ, r: 1.8, hw: 0.55, hd: 1.8 },  // wooden counter
+        { x: hallX - 3.6, z: hallZ - 4.1, r: 0.45 },              // front-north column
+        { x: hallX - 3.6, z: hallZ + 4.1, r: 0.45 },              // front-south column
+        { x: hallX + 3.6, z: hallZ - 4.1, r: 0.45 },              // back-north column
+        { x: hallX + 3.6, z: hallZ + 4.1, r: 0.45 }               // back-south column
+      );
 
-      // Heraldic Mondstadt streetlamps lining the central square & avenue
-      for (const [lx, lz, bc] of [[-5.2, -9, 0x2f7ec9], [5.2, -9, 0x2f7ec9], [-5.2, -24, 0xd95745], [5.2, -24, 0xd95745], [-5.2, -40, 0x2f7ec9], [5.2, -40, 0x2f7ec9]] as const) {
+      // Heraldic Mondstadt streetlamps lining the N-S avenue and E-W street (all with active colliders)
+      const lampSpots: [number, number, number][] = [
+        [-5.2, -9, 0x2f7ec9], [5.2, -9, 0x2f7ec9],
+        [-5.2, -18, 0xd95745], [5.2, -18, 0xd95745],
+        [-5.2, -30, 0x2f7ec9], [5.2, -30, 0x2f7ec9],
+        [-5.2, -46, 0xd95745], [5.2, -46, 0xd95745],
+        [-5.2, 14, 0x2f7ec9], [5.2, 14, 0x2f7ec9],
+        [-5.2, 28, 0xd95745], [5.2, 28, 0xd95745],
+        [-16, -4.5, 0x2f7ec9], [16, -4.5, 0x2f7ec9],
+        [-28, -4.5, 0xd95745], [28, -4.5, 0xd95745],
+      ];
+      for (const [lx, lz, bc] of lampSpots) {
         const lamp = buildStreetLamp(bc);
         lamp.position.set(lx, getTerrainHeight(region, lx, lz), lz);
         group.add(lamp);
+        colliders.push({ x: lx, z: lz, r: 0.42 });
       }
 
+      // Gatehouse pillar colliders at z = -22 leaving the central archway freely walkable
+      colliders.push(
+        { x: -3.2, z: -22, r: 1.0, hw: 0.65, hd: 1.0 },
+        { x: 3.2, z: -22, r: 1.0, hw: 0.65, hd: 1.0 }
+      );
+
+      // Continuous northern curtain wall segments (west & east wings) seamlessly meeting corner towers
+      const wallPositions = [-5.9, -10.6, -15.3, -20.0, -24.7, -29.4, 5.9, 10.6, 15.3, 20.0, 24.7, 29.4];
+
       await Promise.all([
-        place('/models/world/mill.glb', -18, -14, { targetHeight: 13.5, rotY: 0.52, colliderR: 4.5 }),
-        place('/models/world/inn.glb', -17, -2, { targetHeight: 9.2, rotY: 1.1, colliderR: 4.8, tint: 0xffe4d6 }),
-        place('/models/world/blacksmith.glb', -16, 10, { targetHeight: 6.8, rotY: 1.45, colliderR: 4.0 }),
-        place('/models/world/house_1.glb', 18, -13, { targetHeight: 8.2, rotY: -0.58, colliderR: 4.0, tint: 0xffe8dc }),
-        place('/models/world/house_2.glb', 18, 12, { targetHeight: 7.8, rotY: -1.65, colliderR: 3.9, tint: 0xf7e1d0 }),
-        place('/models/world/bell_tower.glb', -8, -22, { targetHeight: 14.5, rotY: 0.1, colliderR: 2.8, tint: 0xdff0ee }),
-        place('/models/world/wall_entrance.glb', 0, -17, { targetHeight: 8.0, tint: 0xe6dfd0 }),
-        place('/models/world/wall_bricks.glb', -12, -17, { targetHeight: 6.4, tint: 0xe6dfd0, colliderR: 3.5 }),
-        place('/models/world/wall_bricks.glb', 12, -17, { targetHeight: 6.4, tint: 0xe6dfd0, colliderR: 3.5 }),
-        place('/models/world/market_1.glb', 9.0, -7.5, { targetHeight: 3.4, rotY: -0.8, colliderR: 1.6 }),
-        place('/models/world/market_2.glb', -9.0, 7.5, { targetHeight: 3.4, rotY: 0.9, colliderR: 1.6 }),
-        place('/models/world/gazebo.glb', 11, 13, { targetHeight: 5.2, rotY: 0, colliderR: 2.4 }),
-        place('/models/world/bonfire.glb', 6.5, 4.5, { targetHeight: 1.15, colliderR: 0.7 }),
-        place('/models/world/cart.glb', 6, -12, { targetHeight: 2.0, rotY: 0.5, colliderR: 1.2 }),
-        place('/models/world/bridge.glb', 0, 22, { scale: 2.5, rotY: 0, yOffset: -0.5 }),
-        place('/models/world/arch.glb', 0, -54, { targetHeight: 7.4, rotY: 0, tint: 0xded7c8 }),
-        place('/models/world/column.glb', -11, -60, { targetHeight: 6.5, colliderR: 0.9 }),
-        place('/models/world/column.glb', 11, -60, { targetHeight: 6.5, colliderR: 0.9 }),
-        place('/models/world/torch.glb', -5, -54, { targetHeight: 2.4 }),
-        place('/models/world/torch.glb', 5, -54, { targetHeight: 2.4 }),
+        // --- Houses & Civic Buildings (12 total, all with exact autoBox colliders) ---
+        place('/models/world/inn.glb', -24.5, -9.5, { targetHeight: 9.2, rotY: 1.25, autoBox: 0.88, tint: 0xffe4d6 }),
+        place('/models/world/blacksmith.glb', -19.5, 11.5, { targetHeight: 6.8, rotY: 1.45, autoBox: 0.88 }),
+        place('/models/world/house_1.glb', 20.5, -13.5, { targetHeight: 8.2, rotY: -0.55, autoBox: 0.88, tint: 0xffe8dc }),
+        place('/models/world/house_2.glb', 21.5, 11.5, { targetHeight: 7.8, rotY: -1.65, autoBox: 0.88, tint: 0xf7e1d0 }),
+        place('/models/world/house_3.glb', -24.5, 22.0, { targetHeight: 7.8, rotY: 1.1, autoBox: 0.88, tint: 0xf5e9d6 }),
+        place('/models/world/house_1.glb', 24.5, 22.0, { targetHeight: 8.2, rotY: -1.1, autoBox: 0.88, tint: 0xffe3d4 }),
+        place('/models/world/house_2.glb', -32.5, 8.5, { targetHeight: 7.8, rotY: 1.55, autoBox: 0.88, tint: 0xf2dfd0 }),
+        place('/models/world/house_3.glb', 33.5, 8.5, { targetHeight: 7.8, rotY: -1.55, autoBox: 0.88, tint: 0xe6f0ec }),
+        place('/models/world/house_1.glb', -34.5, -11.5, { targetHeight: 8.2, rotY: 0.4, autoBox: 0.88, tint: 0xfce6d2 }),
+        place('/models/world/house_2.glb', 31.5, -11.5, { targetHeight: 7.8, rotY: -0.4, autoBox: 0.88, tint: 0xf5e1d8 }),
+        place('/models/world/house_3.glb', -22.0, -30.5, { targetHeight: 7.8, rotY: 0.35, autoBox: 0.88, tint: 0xefe3d4 }),
+        place('/models/world/house_1.glb', 22.0, -30.5, { targetHeight: 8.2, rotY: -0.35, autoBox: 0.88, tint: 0xe8f0ec }),
+
+        // --- Windmill & Towers (9 total, all with active colliders) ---
+        place('/models/world/mill.glb', -12.0, -14.0, { targetHeight: 13.5, rotY: 0.45, autoBox: 0.86 }),
+        place('/models/world/bell_tower.glb', -9.5, -26.5, { targetHeight: 14.5, rotY: 0.1, autoBox: 0.9, tint: 0xdff0ee }),
+        place('/models/world/tower_large.glb', 9.5, -26.5, { targetHeight: 15.0, rotY: -0.1, autoBox: 0.92, tint: 0xe3e9f2 }),
+        place('/models/world/tower_pointy.glb', -33.0, -22.0, { targetHeight: 15.5, rotY: 0, autoBox: 0.92, tint: 0xdce7ef }),
+        place('/models/world/tower_pointy.glb', 33.0, -22.0, { targetHeight: 15.5, rotY: 0, autoBox: 0.92, tint: 0xdce7ef }),
+        place('/models/world/watchtower.glb', -18.5, 31.5, { targetHeight: 10.5, rotY: 0.3, autoBox: 0.92 }),
+        place('/models/world/watchtower.glb', 18.5, 31.5, { targetHeight: 10.5, rotY: -0.3, autoBox: 0.92 }),
+        place('/models/world/watchtower.glb', -29.0, -34.0, { targetHeight: 10.5, rotY: 0.2, autoBox: 0.92 }),
+        place('/models/world/watchtower.glb', 29.0, -34.0, { targetHeight: 10.5, rotY: -0.2, autoBox: 0.92 }),
+
+        // --- North City Wall & Gatehouse ---
+        place('/models/world/wall_entrance.glb', 0, -22, { targetHeight: 10.8, tint: 0xe6dfd0 }),
+        ...wallPositions.map((wx) =>
+          place('/models/world/wall_bricks.glb', wx, -22, { targetHeight: 7.4, tint: 0xe6dfd0, autoBox: 0.98 })
+        ),
+
+        // --- Market Stalls (8 total, plaza + southern market boulevard) ---
+        place('/models/world/market_1.glb', -9.5, -8.5, { targetHeight: 3.4, rotY: 0.85, autoBox: 0.94 }),
+        place('/models/world/market_2.glb', 9.5, -8.5, { targetHeight: 3.4, rotY: -0.85, autoBox: 0.94 }),
+        place('/models/world/market_1.glb', -9.5, 6.0, { targetHeight: 3.4, rotY: 2.2, autoBox: 0.94 }),
+        place('/models/world/market_2.glb', 10.5, 7.5, { targetHeight: 3.4, rotY: -2.1, autoBox: 0.94 }),
+        place('/models/world/market_1.glb', -11.5, 22.0, { targetHeight: 3.4, rotY: 1.55, autoBox: 0.94 }),
+        place('/models/world/market_2.glb', 11.5, 22.0, { targetHeight: 3.4, rotY: -1.55, autoBox: 0.94 }),
+        place('/models/world/market_1.glb', -11.5, 29.0, { targetHeight: 3.4, rotY: 1.45, autoBox: 0.94 }),
+        place('/models/world/market_2.glb', 11.5, 29.0, { targetHeight: 3.4, rotY: -1.45, autoBox: 0.94 }),
+
+        // --- Village Props (all with active colliders) ---
+        place('/models/world/gazebo.glb', 14.5, 16.5, { targetHeight: 5.2, rotY: 0, autoBox: 0.9 }),
+        place('/models/world/well.glb', -14.5, 16.5, { targetHeight: 2.8, rotY: 0.4, colliderR: 1.25 }),
+        place('/models/world/bonfire.glb', 6.5, 4.5, { targetHeight: 1.15, colliderR: 0.85 }),
+        place('/models/world/cart.glb', 6.5, -14.5, { targetHeight: 2.0, rotY: 0.5, autoBox: 0.94 }),
+        place('/models/world/cart.glb', -7.2, 26.0, { targetHeight: 2.0, rotY: -0.4, autoBox: 0.94 }),
+        place('/models/world/barrel.glb', -16.0, 7.5, { targetHeight: 1.1, colliderR: 0.55 }),
+        place('/models/world/barrel.glb', -15.2, 7.1, { targetHeight: 1.0, colliderR: 0.5 }),
+        place('/models/world/crate.glb', 15.5, -12.5, { targetHeight: 1.05, rotY: 0.3, autoBox: 0.98 }),
+        place('/models/world/crate.glb', 14.5, -12.0, { targetHeight: 0.95, rotY: -0.2, autoBox: 0.98 }),
+        place('/models/world/barrel.glb', -19.2, -5.0, { targetHeight: 1.1, colliderR: 0.55 }),
+        place('/models/world/crate.glb', -14.2, 24.5, { targetHeight: 1.05, rotY: 0.5, autoBox: 0.98 }),
+        place('/models/world/barrel.glb', 14.2, 24.5, { targetHeight: 1.1, colliderR: 0.55 }),
+
+        // --- Southern Bridge (aligned with shifted riverZ = 40) & Northern Boss Shrine ---
+        place('/models/world/bridge.glb', 0, 40, { scale: 2.5, rotY: 0, yOffset: -0.5 }),
+        place('/models/world/arch.glb', 0, -80, { targetHeight: 7.4, rotY: 0, tint: 0xded7c8 }),
+        place('/models/world/column.glb', -11, -88, { targetHeight: 6.5, colliderR: 0.95 }),
+        place('/models/world/column.glb', 11, -88, { targetHeight: 6.5, colliderR: 0.95 }),
+        place('/models/world/column.glb', -14, -98, { targetHeight: 6.5, colliderR: 0.95 }),
+        place('/models/world/column.glb', 14, -98, { targetHeight: 6.5, colliderR: 0.95 }),
+        place('/models/world/torch.glb', -5, -80, { targetHeight: 2.4 }),
+        place('/models/world/torch.glb', 5, -80, { targetHeight: 2.4 }),
+        place('/models/world/torch.glb', -7, -92, { targetHeight: 2.4 }),
+        place('/models/world/torch.glb', 7, -92, { targetHeight: 2.4 }),
       ]);
       addCampfireLight(6.5, 4.5);
-      addCampfireLight(0, -54, 0x66f0a5);
+      addCampfireLight(0, -80, 0x66f0a5);
     } else if (region.biome === 'autumn') {
       const fountain = buildGrandFountain(animatedWaterMats, spinObjects);
       fountain.position.set(0, getTerrainHeight(region, 0, 1.2) + 0.14, 1.2);
@@ -439,35 +612,42 @@ export class WorldBuilder {
           : '/models/world/rock.glb';
 
     const natureJobs: Promise<THREE.Group | null>[] = [];
-    const treeCount = region.biome === 'citadel' ? 26 : region.biome === 'desert' ? 38 : 58;
+    const isExpandedCity = region.biome === 'forest';
+    const treeVillageClear = isExpandedCity ? 44 : 24;
+    const rockVillageClear = isExpandedCity ? 42 : 22;
+    const propVillageClear = isExpandedCity ? 40 : 16;
+    const treeCount = region.biome === 'citadel' ? 26 : region.biome === 'desert' ? 38 : isExpandedCity ? 88 : 58;
+    const rockCount = isExpandedCity ? 40 : 24;
+    const flowerCount = isExpandedCity ? 56 : 34;
+
     for (let i = 0; i < treeCount; i++) {
       const x = (rng() - 0.5) * (region.size - 16);
       const z = (rng() - 0.5) * (region.size - 16);
       const dVillage = Math.hypot(x - region.villageCenter[0], z - region.villageCenter[1]);
       const dBoss = Math.hypot(x - region.bossArena[0], z - region.bossArena[1]);
-      const onRoad = z < 16 && z > -70 && Math.abs(x) < 8;
-      if (dVillage < 24 || dBoss < 19 || onRoad) continue;
+      const onRoad = z < (isExpandedCity ? 46 : 16) && z > region.bossArena[1] - 4 && Math.abs(x) < 8;
+      if (dVillage < treeVillageClear || dBoss < 19 || onRoad) continue;
       if (getTerrainHeight(region, x, z) < region.waterLevel + 0.35) continue;
       const url = treeUrls[Math.floor(rng() * treeUrls.length)];
       const scale = 1.25 + rng() * 0.95;
       natureJobs.push(place(url, x, z, { scale, rotY: rng() * Math.PI * 2, colliderR: 0.7 }));
     }
 
-    for (let i = 0; i < 24; i++) {
+    for (let i = 0; i < rockCount; i++) {
       const x = (rng() - 0.5) * (region.size - 14);
       const z = (rng() - 0.5) * (region.size - 14);
       const dVillage = Math.hypot(x - region.villageCenter[0], z - region.villageCenter[1]);
       const dBoss = Math.hypot(x - region.bossArena[0], z - region.bossArena[1]);
-      if (dVillage < 22 || dBoss < 16) continue;
+      if (dVillage < rockVillageClear || dBoss < 16) continue;
       const s = 0.9 + rng() * 1.4;
       natureJobs.push(place(rockUrl, x, z, { scale: s, rotY: rng() * Math.PI * 2, colliderR: 0.8 * s }));
     }
 
     if (region.biome === 'forest' || region.biome === 'autumn') {
-      for (let i = 0; i < 34; i++) {
+      for (let i = 0; i < flowerCount; i++) {
         const x = (rng() - 0.5) * (region.size - 24);
         const z = (rng() - 0.5) * (region.size - 24);
-        if (Math.hypot(x, z) < 16) continue;
+        if (Math.hypot(x, z) < propVillageClear) continue;
         if (getTerrainHeight(region, x, z) < region.waterLevel + 0.3) continue;
         natureJobs.push(place(i % 2 === 0 ? '/models/world/flowers.glb' : '/models/world/bush.glb', x, z, { scale: 0.9 + rng() * 0.5, rotY: rng() * Math.PI * 2 }));
       }
@@ -586,12 +766,13 @@ export class WorldBuilder {
           let x = 0;
           let z = 0;
           let valid = false;
-          for (let tries = 0; tries < 25; tries++) {
-            x = (rng() - 0.5) * 95;
-            z = (rng() - 0.5) * 75 - 12;
+          for (let tries = 0; tries < 30; tries++) {
+            const span = Math.max(95, region.size * 0.72);
+            x = (rng() - 0.5) * span;
+            z = (rng() - 0.5) * span - 10;
             const dVillage = Math.hypot(x - region.villageCenter[0], z - region.villageCenter[1]);
             const dBoss = Math.hypot(x - region.bossArena[0], z - region.bossArena[1]);
-            if (dVillage >= 26 && dBoss >= 20 && getTerrainHeight(region, x, z) > region.waterLevel + 0.55) {
+            if (dVillage >= (isExpandedCity ? 44 : 26) && dBoss >= 20 && getTerrainHeight(region, x, z) > region.waterLevel + 0.55) {
               valid = true;
               break;
             }

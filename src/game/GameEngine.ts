@@ -29,7 +29,7 @@ import { SkyAndWeather } from './SkyAndWeather';
 import { getTerrainHeight } from './Terrain';
 import { VFXSystem } from './VFXSystem';
 import { loadVRMCharacter, VRMController } from './VRMAnimator';
-import { type BuiltWorld, WorldBuilder } from './WorldBuilder';
+import { type BuiltWorld, resolveObstacleColliders, WorldBuilder } from './WorldBuilder';
 
 interface LiveEnemy {
   id: number;
@@ -185,7 +185,7 @@ export class GameEngine {
     this.applyQuality();
 
     this.scene = new THREE.Scene();
-    this.camera = new THREE.PerspectiveCamera(56, window.innerWidth / window.innerHeight, 0.3, 450);
+    this.camera = new THREE.PerspectiveCamera(56, window.innerWidth / window.innerHeight, 0.3, 650);
 
     this.assets = new AssetManager();
     this.audio = new AudioEngine();
@@ -1037,6 +1037,11 @@ export class GameEngine {
       const steps = Math.min(skill.range, 7);
       this.playerPos.x += Math.sin(this.playerYaw) * steps;
       this.playerPos.z += Math.cos(this.playerYaw) * steps;
+      if (this.world) {
+        const res = resolveObstacleColliders(this.playerPos.x, this.playerPos.z, 0.65, this.world.colliders);
+        this.playerPos.x = res.x;
+        this.playerPos.z = res.z;
+      }
       this.clampToWorld(this.playerPos);
       this.vfx.spawnBurst(this.playerPos, skill.color, 14, 5);
       this.vfx.spawnShockwave(this.playerPos, skill.radius, skill.color, 0.4);
@@ -1618,18 +1623,11 @@ export class GameEngine {
       this.playerCtrl?.play('idle', 0.15);
     }
 
-    // Obstacle circle collisions
+    // Obstacle circle + oriented-box collisions (blocks walking & dodging through buildings, walls, towers, stalls)
     if (this.world) {
-      for (const c of this.world.colliders) {
-        const dx = this.playerPos.x - c.x;
-        const dz = this.playerPos.z - c.z;
-        const d = Math.hypot(dx, dz);
-        const minR = c.r + 0.65;
-        if (d < minR && d > 0.001) {
-          this.playerPos.x = c.x + (dx / d) * minR;
-          this.playerPos.z = c.z + (dz / d) * minR;
-        }
-      }
+      const res = resolveObstacleColliders(this.playerPos.x, this.playerPos.z, 0.65, this.world.colliders);
+      this.playerPos.x = res.x;
+      this.playerPos.z = res.z;
     }
 
     this.clampToWorld(this.playerPos);
@@ -1728,6 +1726,13 @@ export class GameEngine {
       } else {
         e.controller.play('idle', 0.2);
         (e.telegraphRing.material as THREE.MeshBasicMaterial).opacity = 0;
+      }
+
+      if (this.world) {
+        const enemyR = Math.max(0.6, e.archetype.radius * 0.72);
+        const res = resolveObstacleColliders(e.x, e.z, enemyR, this.world.colliders);
+        e.x = res.x;
+        e.z = res.z;
       }
 
       e.y = getTerrainHeight(this.region, e.x, e.z) + (e.archetype.yOffset ?? 0);
@@ -1842,8 +1847,9 @@ export class GameEngine {
           w.waitTimer = 2 + Math.random() * 4;
           const nx = w.homeX + (Math.random() - 0.5) * 14;
           const nz = w.homeZ + (Math.random() - 0.5) * 14;
+          const minVillageD = this.region.biome === 'forest' ? 44 : 24;
           if (
-            Math.hypot(nx - this.region.villageCenter[0], nz - this.region.villageCenter[1]) >= 24 &&
+            Math.hypot(nx - this.region.villageCenter[0], nz - this.region.villageCenter[1]) >= minVillageD &&
             getTerrainHeight(this.region, nx, nz) > this.region.waterLevel + 0.5
           ) {
             w.targetX = nx;
