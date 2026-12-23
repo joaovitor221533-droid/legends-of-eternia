@@ -644,13 +644,21 @@ export class GameEngine {
         if (def.vrmWeapon) {
           try {
             const wpn = await this.assets.instantiate(def.vrmWeapon.url, {
-              scale: def.vrmWeapon.scale,
+              scale: 1,
               autoGround: false,
               useToon: true,
               emissive: def.auraHex,
               emissiveIntensity: 0.2,
             });
-            vrmCtrl.attachWeaponToHand(wpn.root, def.vrmWeapon.scale, def.vrmWeapon.rot);
+            const isBow = def.vrmWeapon.url.includes('bow');
+            const isAxe = def.vrmWeapon.url.includes('axe');
+            const isClaymore = def.vrmWeapon.url.includes('claymore');
+            vrmCtrl.attachWeaponToHand(wpn.root, {
+              targetLength: isClaymore ? 1.4 : isAxe ? 1.22 : isBow ? 1.2 : 1.12,
+              gripRatio: isBow ? 0.5 : isAxe ? 0.3 : isClaymore ? 0.16 : 0.18,
+              rot: isBow ? [0, -Math.PI * 0.5, 0] : [-Math.PI * 0.42, 0, 0],
+              offset: isBow ? [0.06, 0.0, -0.02] : [0.06, -0.01, -0.02],
+            });
           } catch {
             // Optional weapon failed; character still renders cleanly
           }

@@ -98,6 +98,7 @@ export class VRMController {
   private blinkTimer = 2.6;
   private blinkPhase = 0;
   private catalyst: THREE.Object3D | null;
+  private hasWeapon = false;
   private baseHipY = 0.95;
   private tmpEuler = new THREE.Euler();
   private tmpQuat = new THREE.Quaternion();
@@ -120,13 +121,61 @@ export class VRMController {
     }
   }
 
-  public attachWeaponToHand(weaponRoot: THREE.Group, scale = 0.9, rotEuler: [number, number, number] = [Math.PI * 0.5, 0, 0]): void {
-    const hand = this.vrm.humanoid?.getNormalizedBoneNode('rightHand');
+  /**
+   * Attaches a 3D weapon firmly into the character's rightHand socket,
+   * normalizing its true bounding-box length and aligning the grip/hilt
+   * directly inside the closed palm so it never floats above the head.
+   */
+  public attachWeaponToHand(
+    weaponRoot: THREE.Group,
+    opts?: {
+      targetLength?: number;
+      gripRatio?: number;
+      rot?: [number, number, number];
+      offset?: [number, number, number];
+    }
+  ): void {
+    const hand =
+      this.vrm.humanoid?.getRawBoneNode('rightHand') ||
+      this.vrm.humanoid?.getNormalizedBoneNode('rightHand');
     if (!hand) return;
-    weaponRoot.scale.setScalar(scale);
-    weaponRoot.position.set(0.04, 0.02, 0.02);
-    weaponRoot.rotation.set(rotEuler[0], rotEuler[1], rotEuler[2]);
-    hand.add(weaponRoot);
+
+    // Reset transforms before measuring real weapon dimensions
+    weaponRoot.position.set(0, 0, 0);
+    weaponRoot.rotation.set(0, 0, 0);
+    weaponRoot.scale.setScalar(1);
+    weaponRoot.updateMatrixWorld(true);
+
+    const box = new THREE.Box3().setFromObject(weaponRoot);
+    const size = box.getSize(new THREE.Vector3());
+    const center = box.getCenter(new THREE.Vector3());
+    const longest = Math.max(0.01, size.x, size.y, size.z);
+    const targetLen = opts?.targetLength ?? 1.22;
+    const s = targetLen / longest;
+
+    // Compensate parent vrm.scene uniform scale so weapon stays real-world sized
+    const sceneScale = Math.max(0.01, this.vrm.scene.scale.y);
+    const finalScale = s / sceneScale;
+
+    // Shift grip/hilt (along vertical Y axis) directly to pivot origin (0,0,0)
+    const gripRatio = opts?.gripRatio ?? 0.18;
+    const gripY = box.min.y + size.y * gripRatio;
+    weaponRoot.position.set(-center.x, -gripY, -center.z);
+
+    const pivot = new THREE.Group();
+    pivot.name = 'weapon_socket';
+    pivot.add(weaponRoot);
+    pivot.scale.setScalar(finalScale);
+
+    // VRM 0.x raw rightHand runs along local +X toward fingertips (rotated 180° by rotateVRM0)
+    const off = opts?.offset ?? [0.06, -0.01, -0.02];
+    pivot.position.set(off[0] / sceneScale, off[1] / sceneScale, off[2] / sceneScale);
+
+    const rot = opts?.rot ?? [-Math.PI * 0.42, 0, 0];
+    pivot.rotation.set(rot[0], rot[1], rot[2]);
+
+    hand.add(pivot);
+    this.hasWeapon = true;
   }
 
   private setBone(name: Parameters<NonNullable<VRM['humanoid']>['getNormalizedBoneNode']>[0], rx: number, ry: number, rz: number, lerp = 0.24): void {
@@ -260,6 +309,19 @@ export class VRMController {
     if (this.catalyst) {
       this.catalyst.position.y = 1.38 + Math.sin(performance.now() * 0.0032) * 0.1;
       this.catalyst.rotation.y += dt * 1.9;
+    }
+
+    // Keep right-hand fingers curled firmly around the weapon hilt
+    if (this.hasWeapon) {
+      const curl = 1.05;
+      this.setBone('rightIndexProximal', 0, 0, curl, 0.5);
+      this.setBone('rightIndexIntermediate', 0, 0, curl * 0.85, 0.5);
+      this.setBone('rightMiddleProximal', 0, 0, curl, 0.5);
+      this.setBone('rightMiddleIntermediate', 0, 0, curl * 0.85, 0.5);
+      this.setBone('rightRingProximal', 0, 0, curl, 0.5);
+      this.setBone('rightRingIntermediate', 0, 0, curl * 0.85, 0.5);
+      this.setBone('rightLittleProximal', 0, 0, curl, 0.5);
+      this.setBone('rightThumbProximal', 0.35, -0.5, 0.35, 0.5);
     }
 
     // Physics update (swaying 3D hair, sleeves, ribbons, skirts!)
