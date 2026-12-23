@@ -2,15 +2,11 @@
 
 Todos os modelos 3D externos utilizados neste projeto são distribuídos sob licença **CC0 1.0 Universal (Domínio Público)**, livres para uso pessoal e comercial.
 
-- **KayKit: Adventurers Character Pack (1.0)** — Kay Lousberg (https://www.kaylousberg.com) — CC0 1.0
-  - `knight.glb`, `barbarian.glb`, `mage.glb`, `rogue_hooded.glb`
-- **KayKit: Skeletons Character Pack (1.0)** — Kay Lousberg (https://www.kaylousberg.com) — CC0 1.0
-  - `skeleton_minion.glb`, `skeleton_warrior.glb`, `skeleton_mage.glb`
-- **Quaternius Packs** — Quaternius (https://quaternius.com) — CC0 1.0
-  - RPG Character Pack (`warrior.gltf`, `ranger.gltf`, `wizard.gltf`, `cleric.gltf`, `monk.gltf`, `q_rogue.gltf`)
-  - Monster Pack Animated (`slime.glb`, `bat.glb`, `dragon.glb`)
-  - Easy Enemies Pack (`spider.glb`, `snake.glb`)
-  - Animals Pack (`wolf.glb`, `bull.glb`, `stag.glb`, `fox.glb`)
-  - Modular Men & Women NPCs, Medieval Village Pack, Modular Medieval Buildings Pack, Modular Dungeon Pack, Nature Pack, Medieval Weapons Pack, RPG Items Pack
-- **Áudio e Música**: Síntese procedural original via Web Audio API (sem arquivos externos com direitos autorais).
+- **VRoid Studio CC0 Sample Models** (Pixiv Inc. / mirror `madjin/vrm-samples`) — **CC0 1.0** (otimizados para iPhone Safari):
+  - `vrm_orion.vrm`, `vrm_sakurada.vrm`, `vrm_vivi.vrm`, `vrm_shino.vrm`, `vrm_victoria.vrm`, `vrm_shibu.vrm`, `vrm_darkness.vrm`, `vrm_vita.vrm`
+- **KayKit: Adventurers & Skeletons Character Packs (1.0)** — Kay Lousberg (https://www.kaylousberg.com) — **CC0 1.0**
+- **Quaternius Packs** — Quaternius (https://quaternius.com) — **CC0 1.0**
+  - RPG Character Pack, Monster Pack Animated, Easy Enemies Pack, Animals Pack, Modular Men & Women NPCs, Medieval Village Pack, Modular Medieval Buildings Pack, Modular Dungeon Pack, Nature Pack, Medieval Weapons Pack, RPG Items Pack
+- **Motor Anime VRM**: `@pixiv/three-vrm` (MIT License)
+- **Áudio e Música**: Síntese procedural original via Web Audio API.
 - **Motor Gráfico**: Three.js (MIT License) + React + TypeScript + Vite.

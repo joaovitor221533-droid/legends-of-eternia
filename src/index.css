@@ -1431,15 +1431,16 @@ body,
 }
 
 .toast-banner {
-  padding: 10px 22px;
-  border-radius: 99px;
+  padding: 8px 18px;
+  max-width: 88vw;
+  border-radius: 14px;
   background: rgba(11, 20, 32, 0.88);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
   border: 1px solid var(--border-strong);
   font-family: var(--font-display);
-  font-size: clamp(0.84rem, 2vw, 1rem);
-  letter-spacing: 0.08em;
+  font-size: clamp(0.76rem, 2vw, 0.94rem);
+  letter-spacing: 0.06em;
   color: var(--gold-bright);
   box-shadow: var(--shadow-md);
   animation: fadeDown 0.28s ease-out;

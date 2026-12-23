@@ -1,0 +1,272 @@
+import * as THREE from 'three';
+import { VRM, VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import type { AnimKey } from './EntityController';
+
+export interface LoadedVRMAsset {
+  vrm: VRM;
+  root: THREE.Group;
+  height: number;
+}
+
+/**
+ * Loads CC0 VRoid VRM anime characters with real expressive eyes, 3D hair,
+ * SpringBone cloth/hair physics, blinking, and articulated humanoid combat poses.
+ */
+export async function loadVRMCharacter(
+  url: string,
+  opts?: { targetHeight?: number; tintHex?: number; auraHex?: number; hasCatalyst?: boolean }
+): Promise<LoadedVRMAsset> {
+  const base = import.meta.env.BASE_URL || './';
+  const resolved = url.startsWith('/') ? `${base.replace(/\/$/, '')}${url}` : url;
+
+  const loader = new GLTFLoader();
+  loader.register((parser) => new VRMLoaderPlugin(parser));
+
+  const gltf = await loader.loadAsync(resolved);
+  const vrm = gltf.userData.vrm as VRM;
+  if (!vrm) throw new Error(`Invalid VRM file: ${resolved}`);
+
+  // Orient VRM 0.x models cleanly facing +Z
+  VRMUtils.rotateVRM0(vrm);
+
+  const root = new THREE.Group();
+  const scene = vrm.scene;
+
+  scene.traverse((obj) => {
+    if ((obj as THREE.Mesh).isMesh) {
+      const m = obj as THREE.Mesh;
+      m.castShadow = true;
+      m.receiveShadow = true;
+      m.frustumCulled = false;
+
+      if (opts?.tintHex && opts.tintHex !== 0xffffff) {
+        const mats = Array.isArray(m.material) ? m.material : [m.material];
+        mats.forEach((mat) => {
+          const mm = mat as THREE.MeshStandardMaterial & { color?: THREE.Color };
+          if (mm.color && !/skin|face|eye|iris|mouth|brow/i.test(mat.name || m.name)) {
+            mm.color.lerp(new THREE.Color(opts.tintHex), 0.32);
+          }
+        });
+      }
+    }
+  });
+
+  // Normalize height to crisp ~1.88m realistic anime proportions
+  const targetH = opts?.targetHeight ?? 1.88;
+  const box = new THREE.Box3().setFromObject(scene);
+  const size = box.getSize(new THREE.Vector3());
+  const scale = targetH / Math.max(0.2, size.y);
+  scene.scale.setScalar(scale);
+  scene.updateMatrixWorld(true);
+  const groundedBox = new THREE.Box3().setFromObject(scene);
+  if (Number.isFinite(groundedBox.min.y)) {
+    scene.position.y -= groundedBox.min.y;
+  }
+
+  root.add(scene);
+
+  // Floating glowing elemental catalyst spirit orb (Barbara/Genshin style!)
+  if (opts?.hasCatalyst) {
+    const catGroup = new THREE.Group();
+    catGroup.name = 'catalyst_orb';
+    const core = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.16, 1),
+      new THREE.MeshBasicMaterial({ color: opts.auraHex ?? 0x7ad7f0 })
+    );
+    const halo = new THREE.Mesh(
+      new THREE.TorusGeometry(0.24, 0.025, 8, 24),
+      new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending })
+    );
+    halo.rotation.x = Math.PI * 0.38;
+    const halo2 = halo.clone();
+    halo2.rotation.y = Math.PI * 0.45;
+    catGroup.add(core, halo, halo2);
+    catGroup.position.set(-0.62, 1.38, -0.18);
+    root.add(catGroup);
+  }
+
+  return { vrm, root, height: targetH };
+}
+
+export class VRMController {
+  public vrm: VRM;
+  public root: THREE.Group;
+  private anim: AnimKey = 'idle';
+  private animTime = 0;
+  private lockTimer = 0;
+  private blinkTimer = 2.6;
+  private blinkPhase = 0;
+  private catalyst: THREE.Object3D | null;
+  private baseHipY = 0.95;
+  private tmpEuler = new THREE.Euler();
+  private tmpQuat = new THREE.Quaternion();
+
+  constructor(vrm: VRM, root: THREE.Group) {
+    this.vrm = vrm;
+    this.root = root;
+    this.catalyst = root.getObjectByName('catalyst_orb') || null;
+    const hips = vrm.humanoid?.getNormalizedBoneNode('hips');
+    if (hips) this.baseHipY = hips.position.y;
+  }
+
+  public play(key: AnimKey, _fade = 0.12, forceLock = 0, _timeScale = 1.0): void {
+    if (this.anim === 'death' && key !== 'death') return;
+    if (forceLock <= 0 && this.lockTimer > 0 && key !== 'death') return;
+    if (forceLock > 0) this.lockTimer = forceLock;
+    if (this.anim !== key || forceLock > 0) {
+      this.anim = key;
+      this.animTime = 0;
+    }
+  }
+
+  public attachWeaponToHand(weaponRoot: THREE.Group, scale = 0.9, rotEuler: [number, number, number] = [Math.PI * 0.5, 0, 0]): void {
+    const hand = this.vrm.humanoid?.getNormalizedBoneNode('rightHand');
+    if (!hand) return;
+    weaponRoot.scale.setScalar(scale);
+    weaponRoot.position.set(0.04, 0.02, 0.02);
+    weaponRoot.rotation.set(rotEuler[0], rotEuler[1], rotEuler[2]);
+    hand.add(weaponRoot);
+  }
+
+  private setBone(name: Parameters<NonNullable<VRM['humanoid']>['getNormalizedBoneNode']>[0], rx: number, ry: number, rz: number, lerp = 0.24): void {
+    const b = this.vrm.humanoid?.getNormalizedBoneNode(name);
+    if (!b) return;
+    this.tmpEuler.set(rx, ry, rz, 'XYZ');
+    this.tmpQuat.setFromEuler(this.tmpEuler);
+    b.quaternion.slerp(this.tmpQuat, lerp);
+  }
+
+  public update(dt: number): void {
+    this.animTime += dt;
+    if (this.lockTimer > 0) this.lockTimer = Math.max(0, this.lockTimer - dt);
+
+    const t = this.animTime;
+    const hips = this.vrm.humanoid?.getNormalizedBoneNode('hips');
+
+    // Hip bob relative to each model's own resting height
+    if (hips) {
+      let targetHipY = this.baseHipY;
+      if (this.anim === 'run') targetHipY = this.baseHipY - 0.04 + Math.abs(Math.sin(t * 11.2)) * 0.06;
+      else if (this.anim === 'walk') targetHipY = this.baseHipY - 0.02 + Math.abs(Math.sin(t * 6.5)) * 0.03;
+      else if (this.anim === 'dodge') targetHipY = this.baseHipY - 0.24;
+      else if (this.anim === 'death') targetHipY = this.baseHipY - 0.65;
+      hips.position.y += (targetHipY - hips.position.y) * Math.min(1, dt * 10);
+    }
+
+    // Normalized VRM bone space (+Z forward, +Y up, +X left side):
+    // Left arm (+X) lowers with negative Z; Right arm (-X) lowers with positive Z.
+    // Legs (-Y) swing forward with negative X; knees bend backward with positive X.
+    if (this.anim === 'idle') {
+      const b = Math.sin(t * 2.1);
+      this.setBone('hips', 0, b * 0.025, 0, 0.16);
+      this.setBone('spine', 0.02 + b * 0.015, 0, 0, 0.16);
+      this.setBone('chest', b * 0.015, 0, 0, 0.16);
+      this.setBone('neck', 0, Math.sin(t * 0.8) * 0.05, 0, 0.12);
+      this.setBone('head', -0.02 + b * 0.012, Math.sin(t * 0.7) * 0.07, 0, 0.12);
+      this.setBone('leftUpperArm', 0.05, 0.05, -1.24 - b * 0.03, 0.18);
+      this.setBone('rightUpperArm', 0.05, -0.05, 1.24 + b * 0.03, 0.18);
+      this.setBone('leftLowerArm', -0.08, -0.18, 0, 0.18);
+      this.setBone('rightLowerArm', -0.08, 0.18, 0, 0.18);
+      this.setBone('leftUpperLeg', 0, 0, 0.02, 0.18);
+      this.setBone('rightUpperLeg', 0, 0, -0.02, 0.18);
+      this.setBone('leftLowerLeg', 0.04, 0, 0, 0.18);
+      this.setBone('rightLowerLeg', 0.04, 0, 0, 0.18);
+    } else if (this.anim === 'walk' || this.anim === 'run') {
+      const isRun = this.anim === 'run';
+      const f = isRun ? 11.2 : 6.5;
+      const amp = isRun ? 0.68 : 0.4;
+      const s = Math.sin(t * f);
+      this.setBone('hips', isRun ? 0.12 : 0.03, s * 0.08, s * 0.03, 0.28);
+      this.setBone('spine', isRun ? 0.14 : 0.05, -s * 0.06, 0, 0.25);
+      this.setBone('chest', 0.05, -s * 0.04, 0, 0.25);
+      this.setBone('head', isRun ? -0.14 : -0.05, 0, 0, 0.22);
+
+      this.setBone('leftUpperLeg', -s * amp, 0, 0, 0.35);
+      this.setBone('rightUpperLeg', s * amp, 0, 0, 0.35);
+      this.setBone('leftLowerLeg', Math.max(0.05, s * 0.72 + 0.15), 0, 0, 0.32);
+      this.setBone('rightLowerLeg', Math.max(0.05, -s * 0.72 + 0.15), 0, 0, 0.32);
+
+      this.setBone('leftUpperArm', s * (amp * 0.8), 0, -1.16, 0.32);
+      this.setBone('rightUpperArm', -s * (amp * 0.72), 0, 1.14, 0.32);
+      this.setBone('leftLowerArm', isRun ? -0.58 : -0.28, -0.12, 0, 0.28);
+      this.setBone('rightLowerArm', isRun ? -0.52 : -0.25, 0.12, 0, 0.28);
+    } else if (this.anim === 'jump') {
+      this.setBone('spine', 0.1, 0, 0, 0.24);
+      this.setBone('leftUpperArm', -0.25, 0, -0.78, 0.24);
+      this.setBone('rightUpperArm', -0.25, 0, 0.78, 0.24);
+      this.setBone('leftUpperLeg', -0.55, 0, 0, 0.24);
+      this.setBone('rightUpperLeg', -0.25, 0, 0, 0.24);
+      this.setBone('leftLowerLeg', 0.82, 0, 0, 0.24);
+      this.setBone('rightLowerLeg', 0.42, 0, 0, 0.24);
+    } else if (this.anim === 'dodge') {
+      this.setBone('spine', 0.52, 0, 0, 0.35);
+      this.setBone('leftUpperArm', 0.45, 0, -0.95, 0.35);
+      this.setBone('rightUpperArm', 0.45, 0, 0.95, 0.35);
+      this.setBone('leftUpperLeg', -0.58, 0, 0, 0.35);
+      this.setBone('rightUpperLeg', 0.38, 0, 0, 0.35);
+    } else if (this.anim === 'block') {
+      this.setBone('spine', -0.05, -0.22, 0, 0.28);
+      this.setBone('leftUpperArm', -0.92, -0.35, -0.52, 0.32);
+      this.setBone('leftLowerArm', -0.25, -0.95, 0, 0.32);
+      this.setBone('rightUpperArm', -0.65, 0.25, 0.82, 0.32);
+      this.setBone('leftUpperLeg', -0.22, 0, 0.08, 0.25);
+      this.setBone('rightUpperLeg', 0.22, 0, -0.08, 0.25);
+    } else if (this.anim === 'attack1' || this.anim === 'attack2' || this.anim === 'heavy') {
+      const p = Math.min(1, t / (this.anim === 'heavy' ? 0.5 : 0.3));
+      const swing = Math.sin(p * Math.PI);
+      const dir = this.anim === 'attack2' ? -1 : 1;
+      this.setBone('spine', 0.2 * swing, dir * (-0.5 + p * 1.15), 0, 0.42);
+      this.setBone('chest', 0.14 * swing, dir * (-0.35 + p * 0.85), 0, 0.42);
+      this.setBone('rightUpperArm', -0.88 * swing - 0.12, dir * (-0.85 + p * 1.9), 0.42, 0.45);
+      this.setBone('rightLowerArm', -0.25, 0.3, 0, 0.4);
+      this.setBone('leftUpperArm', -0.25, -0.15, -1.02, 0.35);
+      this.setBone('leftUpperLeg', -0.32 * swing, 0, 0, 0.35);
+      this.setBone('rightUpperLeg', 0.32 * swing, 0, 0, 0.35);
+    } else if (this.anim === 'skill') {
+      const p = Math.min(1, t / 0.5);
+      const s = Math.sin(p * Math.PI);
+      this.setBone('spine', -0.14 * s, 0, 0, 0.3);
+      this.setBone('head', -0.14 * s, 0, 0, 0.3);
+      this.setBone('leftUpperArm', -1.05 * s, -0.15, -0.45, 0.32);
+      this.setBone('rightUpperArm', -1.05 * s, 0.15, 0.45, 0.32);
+    } else if (this.anim === 'hit') {
+      this.setBone('spine', -0.26, 0.14, 0, 0.4);
+      this.setBone('head', -0.2, -0.14, 0, 0.4);
+    } else if (this.anim === 'death') {
+      this.setBone('spine', -1.05, 0, 0, 0.14);
+      this.setBone('leftUpperArm', -0.15, 0, -0.5, 0.14);
+      this.setBone('rightUpperArm', -0.15, 0, 0.5, 0.14);
+    }
+
+    // Subtle expressive anime blinking
+    if (this.vrm.expressionManager) {
+      this.blinkTimer -= dt;
+      if (this.blinkTimer <= 0) {
+        this.blinkPhase += dt * 9.5;
+        const val = Math.sin(this.blinkPhase);
+        this.vrm.expressionManager.setValue('blink', Math.max(0, val));
+        if (this.blinkPhase >= Math.PI) {
+          this.blinkPhase = 0;
+          this.blinkTimer = 2.5 + Math.random() * 3.5;
+          this.vrm.expressionManager.setValue('blink', 0);
+        }
+      }
+      this.vrm.expressionManager.setValue('happy', this.anim === 'idle' ? 0.18 : 0);
+      this.vrm.expressionManager.setValue('angry', this.anim === 'attack1' || this.anim === 'heavy' || this.anim === 'skill' ? 0.55 : 0);
+    }
+
+    // Orbit floating elemental catalyst orb smoothly
+    if (this.catalyst) {
+      this.catalyst.position.y = 1.38 + Math.sin(performance.now() * 0.0032) * 0.1;
+      this.catalyst.rotation.y += dt * 1.9;
+    }
+
+    // Physics update (swaying 3D hair, sleeves, ribbons, skirts!)
+    this.vrm.update(dt);
+  }
+
+  public dispose(): void {
+    VRMUtils.deepDispose(this.vrm.scene);
+  }
+}

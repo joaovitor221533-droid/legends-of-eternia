@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { ChestSpawn, NPCDef, RegionDef } from '../types/game';
 import { AssetManager } from './AssetManager';
 import { EntityController } from './EntityController';
+import { createAnimeWaterMaterial, createCobbleTexture } from './ProceduralTextures';
 import { createTerrainMesh, getTerrainHeight } from './Terrain';
 
 export interface BuiltNPC {
@@ -51,6 +52,8 @@ export interface BuiltWorld {
   wildlife: BuiltWildlife[];
   colliders: ObstacleCollider[];
   bonfireLights: THREE.PointLight[];
+  animatedWaterMats: THREE.ShaderMaterial[];
+  spinObjects: THREE.Object3D[];
 }
 
 function seeded(seed: number): () => number {
@@ -59,6 +62,161 @@ function seeded(seed: number): () => number {
     s = (s * 1664525 + 1013904223) >>> 0;
     return s / 4294967296;
   };
+}
+
+/** Builds a grand Mondstadt-style marble town fountain with animated shimmering water */
+function buildGrandFountain(animatedWaterMats: THREE.ShaderMaterial[], spinObjects: THREE.Object3D[]): THREE.Group {
+  const g = new THREE.Group();
+  const stoneMat = new THREE.MeshStandardMaterial({ color: 0xe6e1d6, roughness: 0.65, metalness: 0.05 });
+  const trimMat = new THREE.MeshStandardMaterial({ color: 0xbfb7a4, roughness: 0.72 });
+
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 3.55, 0.55, 24), trimMat);
+  base.position.y = 0.275;
+  base.receiveShadow = true;
+  base.castShadow = true;
+  g.add(base);
+
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(3.05, 0.28, 10, 28), stoneMat);
+  rim.rotation.x = Math.PI / 2;
+  rim.position.y = 0.72;
+  rim.castShadow = true;
+  g.add(rim);
+
+  const waterMat = createAnimeWaterMaterial(0x45c8f5, false);
+  animatedWaterMats.push(waterMat);
+  const pool = new THREE.Mesh(new THREE.CircleGeometry(2.9, 28), waterMat);
+  pool.rotation.x = -Math.PI / 2;
+  pool.position.y = 0.65;
+  g.add(pool);
+
+  const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.65, 2.2, 16), stoneMat);
+  pillar.position.y = 1.5;
+  pillar.castShadow = true;
+  g.add(pillar);
+
+  const bowl = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 0.55, 0.4, 20), trimMat);
+  bowl.position.y = 2.45;
+  bowl.castShadow = true;
+  g.add(bowl);
+
+  const topWater = new THREE.Mesh(new THREE.CircleGeometry(1.22, 20), waterMat);
+  topWater.rotation.x = -Math.PI / 2;
+  topWater.position.y = 2.67;
+  g.add(topWater);
+
+  // Shimmering water spout arcs
+  const spoutGroup = new THREE.Group();
+  spoutGroup.position.y = 2.7;
+  const jetMat = new THREE.MeshBasicMaterial({ color: 0xbaf2ff, transparent: true, opacity: 0.75 });
+  for (let i = 0; i < 6; i++) {
+    const ang = (i / 6) * Math.PI * 2;
+    const arc = new THREE.Mesh(new THREE.TorusGeometry(1.05, 0.06, 6, 16, Math.PI * 0.65), jetMat);
+    arc.position.set(Math.cos(ang) * 0.9, -0.35, Math.sin(ang) * 0.9);
+    arc.rotation.y = -ang;
+    spoutGroup.add(arc);
+  }
+  const crown = new THREE.Mesh(new THREE.ConeGeometry(0.22, 1.15, 10), jetMat);
+  crown.position.y = 0.55;
+  spoutGroup.add(crown);
+  g.add(spoutGroup);
+  spinObjects.push(spoutGroup);
+
+  return g;
+}
+
+/** Builds an explorable sunlit Guild Hall / Tavern courtyard interior that players can walk right inside */
+function buildExplorableHall(cobbleTex: THREE.CanvasTexture): THREE.Group {
+  const g = new THREE.Group();
+  const floorMat = new THREE.MeshStandardMaterial({ map: cobbleTex, roughness: 0.78 });
+  const wallMat = new THREE.MeshStandardMaterial({ color: 0xefe6d5, roughness: 0.8 });
+  const woodMat = new THREE.MeshStandardMaterial({ color: 0x6b4b32, roughness: 0.85 });
+  const roofMat = new THREE.MeshStandardMaterial({ color: 0x3b7c82, roughness: 0.7 }); // Mondstadt teal mansion roof!
+
+  // Stone floor (open entry!)
+  const floor = new THREE.Mesh(new THREE.BoxGeometry(9, 0.25, 8), floorMat);
+  floor.position.y = 0.12;
+  floor.receiveShadow = true;
+  g.add(floor);
+
+  // Corner timber columns (walkable inside!)
+  const cols: [number, number][] = [[-4.1, -3.6], [4.1, -3.6], [-4.1, 3.6], [4.1, 3.6]];
+  for (const [cx, cz] of cols) {
+    const col = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.36, 4.8, 10), woodMat);
+    col.position.set(cx, 2.4, cz);
+    col.castShadow = true;
+    col.receiveShadow = true;
+    g.add(col);
+  }
+
+  // Back wall + arched stained-glass window frame (front & sides remain open to walk inside!)
+  const backWall = new THREE.Mesh(new THREE.BoxGeometry(9, 4.6, 0.45), wallMat);
+  backWall.position.set(0, 2.3, -3.8);
+  backWall.castShadow = true;
+  backWall.receiveShadow = true;
+  g.add(backWall);
+
+  const windowGlow = new THREE.Mesh(
+    new THREE.CircleGeometry(1.15, 20),
+    new THREE.MeshBasicMaterial({ color: 0x99e6ff })
+  );
+  windowGlow.position.set(0, 2.9, -3.55);
+  g.add(windowGlow);
+
+  // Pitched teal Mondstadt roof
+  const roof = new THREE.Mesh(new THREE.ConeGeometry(7.2, 3.2, 4), roofMat);
+  roof.rotation.y = Math.PI / 4;
+  roof.position.y = 6.2;
+  roof.castShadow = true;
+  g.add(roof);
+
+  // Wooden counter inside
+  const counter = new THREE.Mesh(new THREE.BoxGeometry(3.4, 1.0, 0.9), woodMat);
+  counter.position.set(0, 0.65, -2.0);
+  counter.castShadow = true;
+  g.add(counter);
+
+  // Warm interior chandelier glow
+  const bulb = new THREE.Mesh(
+    new THREE.SphereGeometry(0.28, 12, 12),
+    new THREE.MeshBasicMaterial({ color: 0xffe4a1 })
+  );
+  bulb.position.set(0, 3.9, 0);
+  g.add(bulb);
+
+  const light = new THREE.PointLight(0xffd280, 2.4, 16);
+  light.position.set(0, 3.5, 0);
+  g.add(light);
+
+  return g;
+}
+
+/** Elegant Mondstadt streetlamp with warm glowing globe & heraldic banner */
+function buildStreetLamp(bannerColor = 0x2f7ec9): THREE.Group {
+  const g = new THREE.Group();
+  const iron = new THREE.MeshStandardMaterial({ color: 0x384152, roughness: 0.5, metalness: 0.65 });
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.13, 4.4, 8), iron);
+  pole.position.y = 2.2;
+  pole.castShadow = true;
+  g.add(pole);
+
+  const arm = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.08, 0.08), iron);
+  arm.position.set(0.42, 4.0, 0);
+  g.add(arm);
+
+  const globe = new THREE.Mesh(
+    new THREE.SphereGeometry(0.22, 10, 10),
+    new THREE.MeshBasicMaterial({ color: 0xfff0b3 })
+  );
+  globe.position.set(0.85, 3.76, 0);
+  g.add(globe);
+
+  const banner = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.58, 1.55),
+    new THREE.MeshStandardMaterial({ color: bannerColor, side: THREE.DoubleSide, roughness: 0.8 })
+  );
+  banner.position.set(0.32, 2.65, 0);
+  g.add(banner);
+  return g;
 }
 
 export class WorldBuilder {
@@ -79,9 +237,23 @@ export class WorldBuilder {
     const portals: BuiltPortal[] = [];
     const wildlife: BuiltWildlife[] = [];
     const bonfireLights: THREE.PointLight[] = [];
+    const animatedWaterMats: THREE.ShaderMaterial[] = [];
+    const spinObjects: THREE.Object3D[] = [];
 
     onProgress?.(18, `Moldando relevo de ${region.name}...`);
-    group.add(createTerrainMesh(region));
+    const terrainGroup = createTerrainMesh(region);
+    terrainGroup.traverse((obj) => {
+      if ((obj as THREE.Mesh).isMesh && obj.name === 'region_water') {
+        const m = (obj as THREE.Mesh).material;
+        if (m instanceof THREE.ShaderMaterial) animatedWaterMats.push(m);
+      }
+    });
+    group.add(terrainGroup);
+
+    const cobbleTex = createCobbleTexture(
+      region.biome === 'citadel' ? '#8c93b5' : '#e0cfa8',
+      region.biome === 'citadel' ? '#565b78' : '#a89670'
+    );
 
     const place = async (
       url: string,
@@ -121,60 +293,82 @@ export class WorldBuilder {
       bonfireLights.push(pl);
     };
 
-    onProgress?.(35, 'Ergendo cidades, muralhas e santuários...');
+    onProgress?.(35, 'Ergendo cidades, moinhos, fontes e salões...');
 
-    // ==================== BIOME ARCHITECTURE ====================
+    // ==================== BIOME ARCHITECTURE (Mondstadt-style!) ====================
     if (region.biome === 'forest') {
+      // Grand central marble fountain (signature Mondstadt plaza centerpiece!)
+      const fountain = buildGrandFountain(animatedWaterMats, spinObjects);
+      fountain.position.set(0, getTerrainHeight(region, 0, 1.2) + 0.14, 1.2);
+      group.add(fountain);
+      colliders.push({ x: 0, z: 1.2, r: 3.1 });
+
+      // Explorable open-archway Guild Hall / Tavern courtyard on the east edge of the plaza!
+      const hall = buildExplorableHall(cobbleTex);
+      hall.position.set(20, getTerrainHeight(region, 20, -1), -1);
+      hall.rotation.y = -Math.PI / 2;
+      group.add(hall);
+      colliders.push({ x: 23.6, z: -1, r: 1.2 });
+
+      // Heraldic Mondstadt streetlamps lining the central square & avenue
+      for (const [lx, lz, bc] of [[-5.2, -9, 0x2f7ec9], [5.2, -9, 0x2f7ec9], [-5.2, -24, 0xd95745], [5.2, -24, 0xd95745], [-5.2, -40, 0x2f7ec9], [5.2, -40, 0x2f7ec9]] as const) {
+        const lamp = buildStreetLamp(bc);
+        lamp.position.set(lx, getTerrainHeight(region, lx, lz), lz);
+        group.add(lamp);
+      }
+
       await Promise.all([
-        place('/models/world/well.glb', 0, 1.5, { targetHeight: 2.8, colliderR: 1.4 }),
-        place('/models/world/bonfire.glb', 4.5, 2.5, { targetHeight: 1.1, colliderR: 0.7 }),
-        place('/models/world/inn.glb', -16, -11, { targetHeight: 8.8, rotY: 0.45, colliderR: 4.8 }),
-        place('/models/world/blacksmith.glb', -16, 3, { targetHeight: 6.5, rotY: 1.35, colliderR: 4.0 }),
-        place('/models/world/house_1.glb', 17, -10, { targetHeight: 6.8, rotY: -0.5, colliderR: 3.8 }),
-        place('/models/world/house_2.glb', 17, 4, { targetHeight: 7.2, rotY: -1.45, colliderR: 3.8 }),
-        place('/models/world/bell_tower.glb', -9, -18, { targetHeight: 11.5, rotY: 0.1, colliderR: 2.8 }),
-        place('/models/world/market_1.glb', 9.0, -6.5, { targetHeight: 3.2, rotY: -0.8, colliderR: 1.6 }),
-        place('/models/world/market_2.glb', -9.0, 8.0, { targetHeight: 3.2, rotY: 0.9, colliderR: 1.6 }),
-        place('/models/world/gazebo.glb', 11, 12, { targetHeight: 4.8, rotY: 0, colliderR: 2.4 }),
-        place('/models/world/cart.glb', 5, -11, { targetHeight: 1.9, rotY: 0.5, colliderR: 1.2 }),
-        place('/models/world/barrel.glb', -11, 5.5, { targetHeight: 1.05 }),
-        place('/models/world/crate.glb', -10.5, 6.7, { targetHeight: 0.95 }),
-        place('/models/world/bridge.glb', 0, 22, { scale: 2.4, rotY: 0, yOffset: -0.5 }),
-        // Boss shrine entrance arches
-        place('/models/world/arch.glb', 0, -54, { targetHeight: 6.8, rotY: 0 }),
-        place('/models/world/column.glb', -11, -60, { targetHeight: 6.0, colliderR: 0.9 }),
-        place('/models/world/column.glb', 11, -60, { targetHeight: 6.0, colliderR: 0.9 }),
-        place('/models/world/torch.glb', -5, -54, { targetHeight: 2.2 }),
-        place('/models/world/torch.glb', 5, -54, { targetHeight: 2.2 }),
+        place('/models/world/mill.glb', -18, -14, { targetHeight: 13.5, rotY: 0.52, colliderR: 4.5 }),
+        place('/models/world/inn.glb', -17, -2, { targetHeight: 9.2, rotY: 1.1, colliderR: 4.8, tint: 0xffe4d6 }),
+        place('/models/world/blacksmith.glb', -16, 10, { targetHeight: 6.8, rotY: 1.45, colliderR: 4.0 }),
+        place('/models/world/house_1.glb', 18, -13, { targetHeight: 8.2, rotY: -0.58, colliderR: 4.0, tint: 0xffe8dc }),
+        place('/models/world/house_2.glb', 18, 12, { targetHeight: 7.8, rotY: -1.65, colliderR: 3.9, tint: 0xf7e1d0 }),
+        place('/models/world/bell_tower.glb', -8, -22, { targetHeight: 14.5, rotY: 0.1, colliderR: 2.8, tint: 0xdff0ee }),
+        place('/models/world/wall_entrance.glb', 0, -17, { targetHeight: 8.0, tint: 0xe6dfd0 }),
+        place('/models/world/wall_bricks.glb', -12, -17, { targetHeight: 6.4, tint: 0xe6dfd0, colliderR: 3.5 }),
+        place('/models/world/wall_bricks.glb', 12, -17, { targetHeight: 6.4, tint: 0xe6dfd0, colliderR: 3.5 }),
+        place('/models/world/market_1.glb', 9.0, -7.5, { targetHeight: 3.4, rotY: -0.8, colliderR: 1.6 }),
+        place('/models/world/market_2.glb', -9.0, 7.5, { targetHeight: 3.4, rotY: 0.9, colliderR: 1.6 }),
+        place('/models/world/gazebo.glb', 11, 13, { targetHeight: 5.2, rotY: 0, colliderR: 2.4 }),
+        place('/models/world/bonfire.glb', 6.5, 4.5, { targetHeight: 1.15, colliderR: 0.7 }),
+        place('/models/world/cart.glb', 6, -12, { targetHeight: 2.0, rotY: 0.5, colliderR: 1.2 }),
+        place('/models/world/bridge.glb', 0, 22, { scale: 2.5, rotY: 0, yOffset: -0.5 }),
+        place('/models/world/arch.glb', 0, -54, { targetHeight: 7.4, rotY: 0, tint: 0xded7c8 }),
+        place('/models/world/column.glb', -11, -60, { targetHeight: 6.5, colliderR: 0.9 }),
+        place('/models/world/column.glb', 11, -60, { targetHeight: 6.5, colliderR: 0.9 }),
+        place('/models/world/torch.glb', -5, -54, { targetHeight: 2.4 }),
+        place('/models/world/torch.glb', 5, -54, { targetHeight: 2.4 }),
       ]);
-      addCampfireLight(4.5, 2.5);
+      addCampfireLight(6.5, 4.5);
       addCampfireLight(0, -54, 0x66f0a5);
     } else if (region.biome === 'autumn') {
+      const fountain = buildGrandFountain(animatedWaterMats, spinObjects);
+      fountain.position.set(0, getTerrainHeight(region, 0, 1.2) + 0.14, 1.2);
+      group.add(fountain);
+      colliders.push({ x: 0, z: 1.2, r: 3.1 });
+
       await Promise.all([
-        place('/models/world/mill.glb', -16, -9, { targetHeight: 9.2, rotY: 0.4, colliderR: 4.2 }),
-        place('/models/world/house_3.glb', 16, -9, { targetHeight: 6.8, rotY: -0.5, colliderR: 3.6 }),
-        place('/models/world/house_2.glb', -15, 8, { targetHeight: 7.0, rotY: 1.2, colliderR: 3.6 }),
-        place('/models/world/gazebo.glb', 0, 2, { targetHeight: 4.8, colliderR: 2.3 }),
-        place('/models/world/market_1.glb', -8.5, -4, { targetHeight: 3.2, rotY: 1.1, colliderR: 1.6 }),
-        place('/models/world/bonfire.glb', 5.5, 4, { targetHeight: 1.1, colliderR: 0.7 }),
+        place('/models/world/mill.glb', -17, -10, { targetHeight: 12.5, rotY: 0.4, colliderR: 4.3 }),
+        place('/models/world/house_3.glb', 16, -9, { targetHeight: 7.5, rotY: -0.5, colliderR: 3.8 }),
+        place('/models/world/house_2.glb', -15, 8, { targetHeight: 7.4, rotY: 1.2, colliderR: 3.8 }),
+        place('/models/world/market_1.glb', -8.5, -4, { targetHeight: 3.4, rotY: 1.1, colliderR: 1.6 }),
+        place('/models/world/bonfire.glb', 5.5, 4.5, { targetHeight: 1.15, colliderR: 0.7 }),
         place('/models/world/bridge.glb', 0, 22, { scale: 2.4, yOffset: -0.5 }),
-        // Elven ruins around boss arena
-        place('/models/world/arch.glb', 0, -53, { targetHeight: 7.2 }),
+        place('/models/world/arch.glb', 0, -53, { targetHeight: 7.4 }),
         place('/models/world/column.glb', -13, -64, { targetHeight: 6.5, colliderR: 1.0 }),
         place('/models/world/column.glb', 13, -64, { targetHeight: 6.5, colliderR: 1.0 }),
         place('/models/world/column.glb', -10, -76, { targetHeight: 6.0, colliderR: 1.0 }),
         place('/models/world/column.glb', 10, -76, { targetHeight: 6.0, colliderR: 1.0 }),
       ]);
-      addCampfireLight(5.5, 4, 0xffaa44);
+      addCampfireLight(5.5, 4.5, 0xffaa44);
     } else if (region.biome === 'snow') {
       await Promise.all([
         place('/models/world/bonfire.glb', 0, 2.5, { targetHeight: 1.25, colliderR: 0.8 }),
-        place('/models/world/house_1.glb', -15, -8, { targetHeight: 6.8, rotY: 0.5, tint: 0xdceeff, colliderR: 3.7 }),
-        place('/models/world/house_3.glb', 15, -8, { targetHeight: 6.8, rotY: -0.5, tint: 0xdceeff, colliderR: 3.6 }),
-        place('/models/world/watchtower.glb', -11, -17, { targetHeight: 9.0, tint: 0xd8ebff, colliderR: 2.3 }),
-        place('/models/world/watchtower.glb', 11, -17, { targetHeight: 9.0, tint: 0xd8ebff, colliderR: 2.3 }),
-        place('/models/world/market_2.glb', 9.5, 4, { targetHeight: 3.2, rotY: -1.1, colliderR: 1.6 }),
-        // Frost crystals around Glacius arena
+        place('/models/world/house_1.glb', -15, -8, { targetHeight: 7.4, rotY: 0.5, tint: 0xdceeff, colliderR: 3.8 }),
+        place('/models/world/house_3.glb', 15, -8, { targetHeight: 7.4, rotY: -0.5, tint: 0xdceeff, colliderR: 3.8 }),
+        place('/models/world/watchtower.glb', -11, -17, { targetHeight: 9.8, tint: 0xd8ebff, colliderR: 2.3 }),
+        place('/models/world/watchtower.glb', 11, -17, { targetHeight: 9.8, tint: 0xd8ebff, colliderR: 2.3 }),
+        place('/models/world/market_2.glb', 9.5, 4, { targetHeight: 3.4, rotY: -1.1, colliderR: 1.6 }),
         place('/models/world/crystal_1.glb', -12, -62, { targetHeight: 5.5, emissive: 0x3baee0, emissiveIntensity: 0.6, colliderR: 1.2 }),
         place('/models/world/crystal_2.glb', 12, -62, { targetHeight: 5.2, emissive: 0x3baee0, emissiveIntensity: 0.6, colliderR: 1.2 }),
         place('/models/world/crystal_4.glb', -10, -76, { targetHeight: 4.8, emissive: 0x62d4ff, emissiveIntensity: 0.65, colliderR: 1.2 }),
@@ -187,8 +381,8 @@ export class WorldBuilder {
         place('/models/world/well.glb', 0, 2, { targetHeight: 2.8, tint: 0xedd1a6, colliderR: 1.4 }),
         place('/models/world/market_1.glb', -9.5, -3, { targetHeight: 3.4, rotY: 1.0, colliderR: 1.6 }),
         place('/models/world/market_2.glb', 9.5, 3, { targetHeight: 3.4, rotY: -1.2, colliderR: 1.6 }),
-        place('/models/world/tower_large.glb', -17, -13, { targetHeight: 11.5, tint: 0xd9a773, colliderR: 3.4 }),
-        place('/models/world/tower_large.glb', 17, -13, { targetHeight: 11.5, tint: 0xd9a773, colliderR: 3.4 }),
+        place('/models/world/tower_large.glb', -17, -13, { targetHeight: 11.8, tint: 0xd9a773, colliderR: 3.4 }),
+        place('/models/world/tower_large.glb', 17, -13, { targetHeight: 11.8, tint: 0xd9a773, colliderR: 3.4 }),
         place('/models/world/bonfire.glb', 5, 6, { targetHeight: 1.2, colliderR: 0.7 }),
         place('/models/world/arch.glb', 0, -54, { targetHeight: 7.4, tint: 0x994a36 }),
         place('/models/world/crystal_2.glb', -13, -64, { targetHeight: 5.5, tint: 0xff6229, emissive: 0xff3b0d, emissiveIntensity: 0.75, colliderR: 1.2 }),
@@ -197,25 +391,24 @@ export class WorldBuilder {
       addCampfireLight(5, 6, 0xff6e2b);
       addCampfireLight(0, -68, 0xff471a);
     } else {
-      // Citadel of Eternia — Grand Dark Castle & Boss Cathedral!
       await Promise.all([
-        place('/models/world/wall_entrance.glb', 0, -10, { targetHeight: 8.5, tint: 0x7c82a6 }),
-        place('/models/world/wall_bricks.glb', -14, -10, { targetHeight: 7.5, tint: 0x707596, colliderR: 4 }),
-        place('/models/world/wall_bricks.glb', 14, -10, { targetHeight: 7.5, tint: 0x707596, colliderR: 4 }),
-        place('/models/world/tower_pointy.glb', -22, -10, { targetHeight: 14.0, tint: 0x797fa6, colliderR: 3.4 }),
-        place('/models/world/tower_pointy.glb', 22, -10, { targetHeight: 14.0, tint: 0x797fa6, colliderR: 3.4 }),
-        place('/models/world/tower_pointy.glb', -22, -62, { targetHeight: 15.0, tint: 0x676d91, colliderR: 3.6 }),
-        place('/models/world/tower_pointy.glb', 22, -62, { targetHeight: 15.0, tint: 0x676d91, colliderR: 3.6 }),
-        place('/models/world/tower_large.glb', 0, -86, { targetHeight: 18.0, tint: 0x5c6288, colliderR: 4.5 }),
-        place('/models/world/banner.glb', -5, -8, { targetHeight: 4.0, tint: 0xb58df5 }),
-        place('/models/world/banner.glb', 5, -8, { targetHeight: 4.0, tint: 0xb58df5 }),
+        place('/models/world/wall_entrance.glb', 0, -10, { targetHeight: 8.8, tint: 0x868cb0 }),
+        place('/models/world/wall_bricks.glb', -14, -10, { targetHeight: 7.8, tint: 0x7980a3, colliderR: 4 }),
+        place('/models/world/wall_bricks.glb', 14, -10, { targetHeight: 7.8, tint: 0x7980a3, colliderR: 4 }),
+        place('/models/world/tower_pointy.glb', -22, -10, { targetHeight: 15.0, tint: 0x848ab3, colliderR: 3.4 }),
+        place('/models/world/tower_pointy.glb', 22, -10, { targetHeight: 15.0, tint: 0x848ab3, colliderR: 3.4 }),
+        place('/models/world/tower_pointy.glb', -22, -62, { targetHeight: 16.0, tint: 0x70769c, colliderR: 3.6 }),
+        place('/models/world/tower_pointy.glb', 22, -62, { targetHeight: 16.0, tint: 0x70769c, colliderR: 3.6 }),
+        place('/models/world/tower_large.glb', 0, -86, { targetHeight: 19.0, tint: 0x62688f, colliderR: 4.5 }),
+        place('/models/world/banner.glb', -5, -8, { targetHeight: 4.2, tint: 0xb58df5 }),
+        place('/models/world/banner.glb', 5, -8, { targetHeight: 4.2, tint: 0xb58df5 }),
         place('/models/world/torch.glb', -6, -24, { targetHeight: 2.8 }),
         place('/models/world/torch.glb', 6, -24, { targetHeight: 2.8 }),
         place('/models/world/torch.glb', -6, -42, { targetHeight: 2.8 }),
         place('/models/world/torch.glb', 6, -42, { targetHeight: 2.8 }),
         place('/models/world/crystal_1.glb', -14, -68, { targetHeight: 6.2, tint: 0xc084fc, emissive: 0x9b66f2, emissiveIntensity: 0.9, colliderR: 1.2 }),
         place('/models/world/crystal_1.glb', 14, -68, { targetHeight: 6.2, tint: 0xc084fc, emissive: 0x9b66f2, emissiveIntensity: 0.9, colliderR: 1.2 }),
-        place('/models/world/bridge.glb', 0, 22, { scale: 2.4, tint: 0x767c9e, yOffset: -0.4 }),
+        place('/models/world/bridge.glb', 0, 22, { scale: 2.4, tint: 0x7b82a6, yOffset: -0.4 }),
       ]);
       addCampfireLight(-6, -24, 0xc7a6ff);
       addCampfireLight(6, -24, 0xc7a6ff);
@@ -223,7 +416,7 @@ export class WorldBuilder {
       addCampfireLight(0, -68, 0xc7a6ff);
     }
 
-    onProgress?.(55, 'Semeando florestas, montanhas e tesouros...');
+    onProgress?.(55, 'Semeando florestas exuberantes e tesouros...');
 
     // ==================== BIOME NATURE SCATTER ====================
     const rng = seeded(region.id.charCodeAt(0) * 9973 + region.id.length * 131);
@@ -246,17 +439,17 @@ export class WorldBuilder {
           : '/models/world/rock.glb';
 
     const natureJobs: Promise<THREE.Group | null>[] = [];
-    const treeCount = region.biome === 'citadel' ? 28 : region.biome === 'desert' ? 38 : 54;
+    const treeCount = region.biome === 'citadel' ? 26 : region.biome === 'desert' ? 38 : 58;
     for (let i = 0; i < treeCount; i++) {
       const x = (rng() - 0.5) * (region.size - 16);
       const z = (rng() - 0.5) * (region.size - 16);
       const dVillage = Math.hypot(x - region.villageCenter[0], z - region.villageCenter[1]);
       const dBoss = Math.hypot(x - region.bossArena[0], z - region.bossArena[1]);
       const onRoad = z < 16 && z > -70 && Math.abs(x) < 8;
-      if (dVillage < 21 || dBoss < 19 || onRoad) continue;
+      if (dVillage < 24 || dBoss < 19 || onRoad) continue;
       if (getTerrainHeight(region, x, z) < region.waterLevel + 0.35) continue;
       const url = treeUrls[Math.floor(rng() * treeUrls.length)];
-      const scale = 1.2 + rng() * 0.9;
+      const scale = 1.25 + rng() * 0.95;
       natureJobs.push(place(url, x, z, { scale, rotY: rng() * Math.PI * 2, colliderR: 0.7 }));
     }
 
@@ -265,24 +458,24 @@ export class WorldBuilder {
       const z = (rng() - 0.5) * (region.size - 14);
       const dVillage = Math.hypot(x - region.villageCenter[0], z - region.villageCenter[1]);
       const dBoss = Math.hypot(x - region.bossArena[0], z - region.bossArena[1]);
-      if (dVillage < 18 || dBoss < 16) continue;
-      const s = 0.8 + rng() * 1.4;
+      if (dVillage < 22 || dBoss < 16) continue;
+      const s = 0.9 + rng() * 1.4;
       natureJobs.push(place(rockUrl, x, z, { scale: s, rotY: rng() * Math.PI * 2, colliderR: 0.8 * s }));
     }
 
     if (region.biome === 'forest' || region.biome === 'autumn') {
-      for (let i = 0; i < 28; i++) {
+      for (let i = 0; i < 34; i++) {
         const x = (rng() - 0.5) * (region.size - 24);
         const z = (rng() - 0.5) * (region.size - 24);
-        if (Math.hypot(x, z) < 10) continue;
-        if (getTerrainHeight(region, x, z) < region.waterLevel + 0.25) continue;
-        natureJobs.push(place(i % 2 === 0 ? '/models/world/flowers.glb' : '/models/world/bush.glb', x, z, { scale: 0.8 + rng() * 0.5, rotY: rng() * Math.PI * 2 }));
+        if (Math.hypot(x, z) < 16) continue;
+        if (getTerrainHeight(region, x, z) < region.waterLevel + 0.3) continue;
+        natureJobs.push(place(i % 2 === 0 ? '/models/world/flowers.glb' : '/models/world/bush.glb', x, z, { scale: 0.9 + rng() * 0.5, rotY: rng() * Math.PI * 2 }));
       }
     } else if (region.biome === 'snow') {
       for (let i = 0; i < 18; i++) {
         const x = (rng() - 0.5) * (region.size - 24);
         const z = (rng() - 0.5) * (region.size - 24);
-        if (Math.hypot(x, z) < 12) continue;
+        if (Math.hypot(x, z) < 14) continue;
         natureJobs.push(place('/models/world/bush_snow.glb', x, z, { scale: 0.9 + rng() * 0.5, rotY: rng() * Math.PI * 2 }));
       }
     }
@@ -294,7 +487,7 @@ export class WorldBuilder {
     for (const def of region.npcs) {
       try {
         const inst = await this.assets.instantiate(def.modelUrl, {
-          targetHeight: 1.95,
+          targetHeight: 1.9,
           tint: def.tint ?? 0xffffff,
           useToon: true,
         });
@@ -303,7 +496,6 @@ export class WorldBuilder {
         inst.root.rotation.y = def.rotY;
         group.add(inst.root);
 
-        // Floating golden diamond quest/interaction marker
         const marker = new THREE.Mesh(
           new THREE.OctahedronGeometry(0.28, 0),
           new THREE.MeshBasicMaterial({ color: def.questIds?.length ? 0xffd45c : 0x62d4ff })
@@ -318,7 +510,7 @@ export class WorldBuilder {
           marker,
         });
       } catch {
-        // skip broken npc
+        // skip
       }
     }
 
@@ -361,8 +553,9 @@ export class WorldBuilder {
       const ringMat = new THREE.MeshBasicMaterial({
         color: p.target === 'eternia' ? 0xb58df5 : p.target === 'ignis' ? 0xff7338 : p.target === 'borealis' ? 0x7ad7f0 : 0x5ee6a0,
         transparent: true,
-        opacity: 0.85,
+        opacity: 0.88,
         side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
       });
       const ring = new THREE.Mesh(new THREE.TorusGeometry(2.1, 0.22, 10, 28), ringMat);
       ring.position.y = 2.4;
@@ -373,8 +566,9 @@ export class WorldBuilder {
         new THREE.MeshBasicMaterial({
           color: ringMat.color.getHex(),
           transparent: true,
-          opacity: 0.26,
+          opacity: 0.3,
           side: THREE.DoubleSide,
+          blending: THREE.AdditiveBlending,
         })
       );
       disc.position.y = 2.4;
@@ -423,6 +617,6 @@ export class WorldBuilder {
       }
     }
 
-    return { group, npcs, chests, portals, wildlife, colliders, bonfireLights };
+    return { group, npcs, chests, portals, wildlife, colliders, bonfireLights, animatedWaterMats, spinObjects };
   }
 }

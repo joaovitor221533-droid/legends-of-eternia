@@ -54,6 +54,13 @@ export interface HeroDef {
   element: ElementType;
   weaponType: string;
   modelUrl: string;
+  vrmUrl?: string;
+  hasCatalyst?: boolean;
+  vrmWeapon?: {
+    url: string;
+    scale: number;
+    rot: [number, number, number];
+  };
   rigType: 'kaykit' | 'quaternius';
   attachWeapon?: {
     url: string;

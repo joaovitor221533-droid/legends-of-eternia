@@ -27,6 +27,7 @@ import { clearSave, hasSavedGame, loadSave, loadSettings, persistSave, persistSe
 import { SkyAndWeather } from './SkyAndWeather';
 import { getTerrainHeight } from './Terrain';
 import { VFXSystem } from './VFXSystem';
+import { loadVRMCharacter, VRMController } from './VRMAnimator';
 import { type BuiltWorld, WorldBuilder } from './WorldBuilder';
 
 interface LiveEnemy {
@@ -108,7 +109,7 @@ export class GameEngine {
   // Player state
   private heroDef: HeroDef = HEROES[0];
   private playerRoot: THREE.Group | null = null;
-  private playerCtrl: EntityController | null = null;
+  private playerCtrl: EntityController | VRMController | null = null;
   private playerAura: THREE.Mesh | null = null;
   private playerPos = new THREE.Vector3(0, 0, 10);
   private playerVelY = 0;
@@ -623,42 +624,85 @@ export class GameEngine {
       this.playerRoot = null;
       this.playerCtrl = null;
     }
-    const inst = await this.assets.instantiate(def.modelUrl, {
-      targetHeight: 2.05,
-      tint: def.tintHex,
-      useToon: true,
-    });
-    if (this.heroDef.id !== def.id) return;
+
+    let root: THREE.Group;
+    let ctrl: EntityController | VRMController;
+
+    if (def.vrmUrl) {
+      try {
+        const loaded = await loadVRMCharacter(def.vrmUrl, {
+          targetHeight: 1.92,
+          tintHex: def.tintHex,
+          auraHex: def.auraHex,
+          hasCatalyst: def.hasCatalyst,
+        });
+        if (this.heroDef.id !== def.id) {
+          return;
+        }
+        root = loaded.root;
+        const vrmCtrl = new VRMController(loaded.vrm, root);
+        if (def.vrmWeapon) {
+          try {
+            const wpn = await this.assets.instantiate(def.vrmWeapon.url, {
+              scale: def.vrmWeapon.scale,
+              autoGround: false,
+              useToon: true,
+              emissive: def.auraHex,
+              emissiveIntensity: 0.2,
+            });
+            vrmCtrl.attachWeaponToHand(wpn.root, def.vrmWeapon.scale, def.vrmWeapon.rot);
+          } catch {
+            // Optional weapon failed; character still renders cleanly
+          }
+        }
+        ctrl = vrmCtrl;
+      } catch {
+        // Fallback cleanly to GLB if VRM fails to load
+        const inst = await this.assets.instantiate(def.modelUrl, {
+          targetHeight: 2.05,
+          tint: def.tintHex,
+          useToon: true,
+        });
+        if (this.heroDef.id !== def.id) return;
+        root = inst.root;
+        ctrl = new EntityController(inst.root, inst.model, inst.animations);
+      }
+    } else {
+      const inst = await this.assets.instantiate(def.modelUrl, {
+        targetHeight: 2.05,
+        tint: def.tintHex,
+        useToon: true,
+      });
+      if (this.heroDef.id !== def.id) return;
+      root = inst.root;
+      ctrl = new EntityController(inst.root, inst.model, inst.animations);
+    }
+
     if (this.playerRoot) {
       this.scene.remove(this.playerRoot);
       this.playerCtrl?.dispose();
       this.playerRoot = null;
       this.playerCtrl = null;
     }
-    if (def.attachWeapon) {
-      await this.assets.attachToBone(
-        inst.model,
-        def.attachWeapon.bone,
-        def.attachWeapon.url,
-        def.attachWeapon.scale,
-        def.attachWeapon.pos,
-        def.attachWeapon.rot,
-        def.auraHex
-      );
-    }
 
     // Subtle elemental ground aura ring
     const aura = new THREE.Mesh(
       new THREE.RingGeometry(0.62, 0.86, 28),
-      new THREE.MeshBasicMaterial({ color: def.auraHex, transparent: true, opacity: forSelect ? 0.55 : 0.25, side: THREE.DoubleSide })
+      new THREE.MeshBasicMaterial({
+        color: def.auraHex,
+        transparent: true,
+        opacity: forSelect ? 0.55 : 0.28,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+      })
     );
     aura.rotation.x = -Math.PI / 2;
     aura.position.y = 0.08;
-    inst.root.add(aura);
+    root.add(aura);
     this.playerAura = aura;
 
-    this.playerRoot = inst.root;
-    this.playerCtrl = new EntityController(inst.root, inst.model, inst.animations);
+    this.playerRoot = root;
+    this.playerCtrl = ctrl;
     this.scene.add(this.playerRoot);
     if (!forSelect) this.placePlayerAt(this.playerPos.x, this.playerPos.z);
   }
@@ -968,6 +1012,7 @@ export class GameEngine {
     this.playerYaw = this.getForwardTargetDir();
     this.playerCtrl?.play(skill.isUltimate ? 'skill' : 'attack2', 0.06, 0.52, skill.isUltimate ? 0.95 : 1.2);
     this.audio.sfxSkill(Boolean(skill.isUltimate));
+    this.vfx.spawnElementalRibbon(this.playerPos, skill.color, skill.isUltimate ? 0xe879f9 : 0xffffff, skill.isUltimate ? 1.15 : 0.72);
     const dmg = t.atk * skill.damageMult;
 
     if (skill.kind === 'heal') {
@@ -1760,6 +1805,13 @@ export class GameEngine {
 
   private animateWorldProps(dt: number, now: number): void {
     if (!this.world) return;
+    const sec = now * 0.001;
+    for (const wm of this.world.animatedWaterMats) {
+      if (wm.uniforms?.uTime) wm.uniforms.uTime.value = sec;
+    }
+    for (const so of this.world.spinObjects) {
+      so.rotation.y += dt * 0.8;
+    }
     for (const n of this.world.npcs) {
       n.controller.update(dt);
       n.marker.rotation.y += dt * 2.0;

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { FloatingTextItem } from '../types/game';
+import { createRibbonTexture, createSoftSpriteTexture } from './ProceduralTextures';
 
 interface ActiveVfx {
   mesh: THREE.Object3D;
@@ -18,28 +19,40 @@ interface WorldFloatingText {
   maxLife: number;
 }
 
+/**
+ * Genshin-inspired additive anime combat VFX:
+ * layered ribbon slash arcs, iridescent Hydro/elemental waves, sparkle sprites,
+ * rising light beams, double shockwaves, and floating combat numbers.
+ */
 export class VFXSystem {
   private scene: THREE.Scene;
   private effects: ActiveVfx[] = [];
   private texts: WorldFloatingText[] = [];
   private nextTextId = 1;
 
-  // Shared geometries for mobile performance
-  private sphereGeo = new THREE.SphereGeometry(0.25, 8, 8);
-  private ringGeo = new THREE.RingGeometry(0.6, 1.0, 28);
-  private slashGeo = new THREE.TorusGeometry(1.6, 0.14, 6, 20, Math.PI * 0.9);
-  private beamGeo = new THREE.CylinderGeometry(0.65, 1.2, 16, 12, 1, true);
+  private ringGeo = new THREE.RingGeometry(0.65, 1.0, 36);
+  private slashGeo = new THREE.TorusGeometry(1.75, 0.22, 8, 28, Math.PI * 1.15);
+  private innerSlashGeo = new THREE.TorusGeometry(1.75, 0.08, 6, 28, Math.PI * 1.15);
+  private ribbonGeo = new THREE.CylinderGeometry(2.6, 2.8, 0.55, 28, 1, true, 0, Math.PI * 1.7);
+  private beamGeo = new THREE.CylinderGeometry(0.55, 1.35, 18, 16, 1, true);
+
+  private glowTex: THREE.CanvasTexture;
+  private sparkleTex: THREE.CanvasTexture;
+  private ribbonTex: THREE.CanvasTexture;
 
   constructor(scene: THREE.Scene) {
     this.scene = scene;
     this.ringGeo.rotateX(-Math.PI / 2);
+    this.glowTex = createSoftSpriteTexture('glow');
+    this.sparkleTex = createSoftSpriteTexture('sparkle');
+    this.ribbonTex = createRibbonTexture();
   }
 
   public addFloatingText(pos: THREE.Vector3, text: string, kind: FloatingTextItem['kind'] = 'normal'): void {
     this.texts.push({
       id: this.nextTextId++,
-      worldPos: pos.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.7, 2.2, (Math.random() - 0.5) * 0.7)),
-      vy: kind === 'crit' ? 2.6 : 1.9,
+      worldPos: pos.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.7, 2.25, (Math.random() - 0.5) * 0.7)),
+      vy: kind === 'crit' ? 2.8 : 2.0,
       text,
       kind,
       life: 0.95,
@@ -48,90 +61,163 @@ export class VFXSystem {
     if (this.texts.length > 26) this.texts.shift();
   }
 
-  public spawnSlash(pos: THREE.Vector3, yaw: number, color = 0xffe296, scale = 1.0): void {
-    const mat = new THREE.MeshBasicMaterial({
+  /** Multi-layered anime glowing slash arc with white-hot core + colored aura */
+  public spawnSlash(pos: THREE.Vector3, yaw: number, color = 0x7ad7f0, scale = 1.0): void {
+    const group = new THREE.Group();
+    const outerMat = new THREE.MeshBasicMaterial({
       color,
       transparent: true,
-      opacity: 0.9,
+      opacity: 0.95,
       side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
-    const mesh = new THREE.Mesh(this.slashGeo, mat);
-    mesh.position.set(pos.x, pos.y + 1.25, pos.z);
-    mesh.rotation.set(Math.PI / 2, yaw + Math.PI * 0.25, (Math.random() - 0.5) * 0.5);
-    mesh.scale.setScalar(scale);
-    this.scene.add(mesh);
+    const innerMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.98,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    group.add(new THREE.Mesh(this.slashGeo, outerMat));
+    group.add(new THREE.Mesh(this.innerSlashGeo, innerMat));
+    group.position.set(pos.x, pos.y + 1.15, pos.z);
+    group.rotation.set(Math.PI / 2, yaw + Math.PI * 0.2, (Math.random() - 0.5) * 0.55);
+    group.scale.setScalar(scale);
+    this.scene.add(group);
 
     this.effects.push({
-      mesh,
-      life: 0.22,
-      maxLife: 0.22,
+      mesh: group,
+      life: 0.28,
+      maxLife: 0.28,
       update: (t) => {
-        mat.opacity = (1 - t) * 0.95;
-        mesh.scale.setScalar(scale * (0.9 + t * 0.55));
-        mesh.rotation.y = yaw + t * 1.4;
+        outerMat.opacity = (1 - t) * 0.95;
+        innerMat.opacity = Math.max(0, (1 - t * 1.25));
+        group.scale.setScalar(scale * (0.9 + t * 0.6));
+        group.rotation.y = yaw + t * 1.8;
       },
     });
+    this.spawnBurst(pos, color, 6, 4.5);
   }
 
-  public spawnShockwave(pos: THREE.Vector3, radius: number, color = 0xffd45c, duration = 0.45): void {
-    const mat = new THREE.MeshBasicMaterial({
+  /** Barbara-style flowing luminous elemental ribbon ring (photo-1.jpg vibe!) */
+  public spawnElementalRibbon(pos: THREE.Vector3, color = 0x54cbf2, accent = 0xe879f9, duration = 0.85): void {
+    const group = new THREE.Group();
+    const mat1 = new THREE.MeshBasicMaterial({
+      map: this.ribbonTex,
       color,
       transparent: true,
-      opacity: 0.85,
+      opacity: 0.92,
       side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
-    const mesh = new THREE.Mesh(this.ringGeo, mat);
-    mesh.position.set(pos.x, pos.y + 0.18, pos.z);
-    this.scene.add(mesh);
+    const mat2 = new THREE.MeshBasicMaterial({
+      map: this.ribbonTex,
+      color: accent,
+      transparent: true,
+      opacity: 0.82,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const m1 = new THREE.Mesh(this.ribbonGeo, mat1);
+    const m2 = new THREE.Mesh(this.ribbonGeo, mat2);
+    m2.rotation.y = Math.PI;
+    m2.scale.set(0.88, 0.72, 0.88);
+    m2.position.y = 0.35;
+    group.add(m1, m2);
+    group.position.set(pos.x, pos.y + 1.0, pos.z);
+    this.scene.add(group);
 
     this.effects.push({
-      mesh,
+      mesh: group,
       life: duration,
       maxLife: duration,
       update: (t) => {
-        const s = 0.4 + t * radius;
-        mesh.scale.setScalar(s);
-        mat.opacity = (1 - t) * 0.85;
+        group.rotation.y += 0.14;
+        const s = 0.8 + t * 1.1;
+        group.scale.set(s, 1 + Math.sin(t * Math.PI) * 0.5, s);
+        mat1.opacity = (1 - t) * 0.92;
+        mat2.opacity = (1 - t) * 0.82;
       },
     });
   }
 
-  public spawnBurst(pos: THREE.Vector3, color = 0xffd45c, count = 10, spread = 5): void {
-    for (let i = 0; i < count; i++) {
-      const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 1 });
-      const p = new THREE.Mesh(this.sphereGeo, mat);
-      p.position.copy(pos).add(new THREE.Vector3(0, 1.0, 0));
-      const ang = Math.random() * Math.PI * 2;
-      const spd = 2 + Math.random() * spread;
-      const vel = new THREE.Vector3(Math.cos(ang) * spd, 2.5 + Math.random() * 4.2, Math.sin(ang) * spd);
-      this.scene.add(p);
+  public spawnShockwave(pos: THREE.Vector3, radius: number, color = 0xffd45c, duration = 0.5): void {
+    const makeRing = (delayScale: number, col: number) => {
+      const mat = new THREE.MeshBasicMaterial({
+        color: col,
+        transparent: true,
+        opacity: 0.9,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const mesh = new THREE.Mesh(this.ringGeo, mat);
+      mesh.position.set(pos.x, pos.y + 0.18, pos.z);
+      this.scene.add(mesh);
 
       this.effects.push({
-        mesh: p,
-        life: 0.45,
-        maxLife: 0.45,
+        mesh,
+        life: duration,
+        maxLife: duration,
+        update: (t) => {
+          mesh.scale.setScalar(0.35 + t * radius * delayScale);
+          mat.opacity = (1 - t) * 0.88;
+        },
+      });
+    };
+    makeRing(1.0, color);
+    makeRing(0.72, 0xffffff);
+  }
+
+  public spawnBurst(pos: THREE.Vector3, color = 0xffd45c, count = 12, spread = 5.5): void {
+    for (let i = 0; i < count; i++) {
+      const useSparkle = i % 2 === 0;
+      const mat = new THREE.SpriteMaterial({
+        map: useSparkle ? this.sparkleTex : this.glowTex,
+        color: i % 4 === 0 ? 0xffffff : color,
+        transparent: true,
+        opacity: 1,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const sp = new THREE.Sprite(mat);
+      sp.position.copy(pos).add(new THREE.Vector3(0, 1.15, 0));
+      const ang = Math.random() * Math.PI * 2;
+      const spd = 2.2 + Math.random() * spread;
+      const vel = new THREE.Vector3(Math.cos(ang) * spd, 2.2 + Math.random() * 4.5, Math.sin(ang) * spd);
+      const baseSz = useSparkle ? 0.65 + Math.random() * 0.45 : 0.45 + Math.random() * 0.35;
+      sp.scale.setScalar(baseSz);
+      this.scene.add(sp);
+
+      this.effects.push({
+        mesh: sp,
+        life: 0.5 + Math.random() * 0.18,
+        maxLife: 0.68,
         update: (t, dt) => {
-          vel.y -= 9.8 * dt;
-          p.position.addScaledVector(vel, dt);
-          p.scale.setScalar(Math.max(0.05, 1 - t));
+          vel.y -= 7.2 * dt;
+          sp.position.addScaledVector(vel, dt);
+          sp.scale.setScalar(Math.max(0.05, baseSz * (1 - t * 0.75)));
           mat.opacity = 1 - t;
         },
       });
     }
   }
 
-  public spawnBeam(pos: THREE.Vector3, color = 0x7ad7f0, duration = 0.55): void {
+  public spawnBeam(pos: THREE.Vector3, color = 0x7ad7f0, duration = 0.65): void {
     const mat = new THREE.MeshBasicMaterial({
       color,
       transparent: true,
       opacity: 0.85,
       side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
     const mesh = new THREE.Mesh(this.beamGeo, mat);
-    mesh.position.set(pos.x, pos.y + 8, pos.z);
+    mesh.position.set(pos.x, pos.y + 9, pos.z);
     this.scene.add(mesh);
 
     this.effects.push({
@@ -139,16 +225,18 @@ export class VFXSystem {
       life: duration,
       maxLife: duration,
       update: (t) => {
-        mesh.scale.set(1.2 - t * 0.8, 1, 1.2 - t * 0.8);
-        mat.opacity = (1 - t) * 0.9;
+        mesh.scale.set(1.25 - t * 0.85, 1, 1.25 - t * 0.85);
+        mat.opacity = (1 - t) * 0.92;
       },
     });
-    this.spawnShockwave(pos, 5.2, color, duration);
+    this.spawnShockwave(pos, 5.5, color, duration);
+    this.spawnElementalRibbon(pos, color, 0xffffff, duration);
   }
 
   public spawnHealAura(pos: THREE.Vector3, color = 0x66f0a5): void {
-    this.spawnShockwave(pos, 3.8, color, 0.7);
-    this.spawnBurst(pos, color, 12, 3);
+    this.spawnShockwave(pos, 4.2, color, 0.78);
+    this.spawnElementalRibbon(pos, color, 0x7ad7f0, 0.95);
+    this.spawnBurst(pos, color, 16, 3.6);
   }
 
   public update(dt: number): void {
@@ -157,11 +245,13 @@ export class VFXSystem {
       fx.life -= dt;
       if (fx.life <= 0) {
         this.scene.remove(fx.mesh);
-        if ((fx.mesh as THREE.Mesh).material) {
-          const mat = (fx.mesh as THREE.Mesh).material;
-          if (Array.isArray(mat)) mat.forEach((m) => m.dispose());
-          else mat.dispose();
-        }
+        fx.mesh.traverse((child) => {
+          const mat = (child as THREE.Mesh).material;
+          if (mat) {
+            if (Array.isArray(mat)) mat.forEach((m) => m.dispose());
+            else mat.dispose();
+          }
+        });
         this.effects.splice(i, 1);
       } else {
         fx.update(1 - fx.life / fx.maxLife, dt);

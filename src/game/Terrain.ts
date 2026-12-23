@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { RegionDef } from '../types/game';
+import { createAnimeWaterMaterial, createCobbleTexture, createGroundTexture } from './ProceduralTextures';
 
 function smoothstep(edge0: number, edge1: number, x: number): number {
   const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
@@ -11,12 +12,10 @@ export function getTerrainHeight(region: RegionDef, x: number, z: number): numbe
   const half = region.size * 0.5;
   const distEdge = Math.max(Math.abs(x), Math.abs(z));
 
-  // Gentle organic hills
   let h =
     Math.sin(x * 0.045) * Math.cos(z * 0.042) * 2.2 +
     Math.sin(x * 0.09 + 1.3) * Math.sin(z * 0.08 - 0.7) * 0.9;
 
-  // Extra dramatic peaks in Borealis
   if (region.biome === 'snow') {
     h += Math.sin(x * 0.06) * Math.sin(z * 0.06) * 2.0;
   } else if (region.biome === 'desert') {
@@ -46,7 +45,7 @@ export function getTerrainHeight(region: RegionDef, x: number, z: number): numbe
     h = h * (1 - roadFlat * 0.85) + 0.15 * (roadFlat * 0.85);
   }
 
-  // River bed across southern-mid valley for forest/autumn/snow
+  // River bed across southern-mid valley for forest/autumn
   if (region.biome === 'forest' || region.biome === 'autumn') {
     const riverZ = 22 + Math.sin(x * 0.07) * 7;
     const dRiver = Math.abs(z - riverZ);
@@ -62,18 +61,17 @@ export function getTerrainHeight(region: RegionDef, x: number, z: number): numbe
   return h;
 }
 
-export function createTerrainMesh(region: RegionDef, segments = 88): THREE.Group {
+export function createTerrainMesh(region: RegionDef, segments = 96): THREE.Group {
   const group = new THREE.Group();
-  const totalSize = region.size + 44;
+  const totalSize = region.size + 48;
   const geo = new THREE.PlaneGeometry(totalSize, totalSize, segments, segments);
   geo.rotateX(-Math.PI / 2);
 
   const pos = geo.attributes.position;
   const colors = new Float32Array(pos.count * 3);
-  const cMain = new THREE.Color(region.groundColor);
-  const cSec = new THREE.Color(region.groundSecondary);
-  const cPath = new THREE.Color(region.biome === 'citadel' ? 0x555970 : region.biome === 'snow' ? 0x9ab0c7 : 0xb59b6d);
-  const cRock = new THREE.Color(region.biome === 'snow' ? 0x7c90a8 : region.biome === 'desert' ? 0x7d4c30 : 0x5e6066);
+  const cBase = new THREE.Color(0xffffff);
+  const cPath = new THREE.Color(region.biome === 'citadel' ? 0xcfd3e8 : region.biome === 'snow' ? 0xd9e8f5 : 0xf2dfc0);
+  const cRock = new THREE.Color(region.biome === 'snow' ? 0xa3b9cf : region.biome === 'desert' ? 0xc99672 : 0x8f9ab0);
   const cTemp = new THREE.Color();
 
   for (let i = 0; i < pos.count; i++) {
@@ -82,23 +80,16 @@ export function createTerrainMesh(region: RegionDef, segments = 88): THREE.Group
     const y = getTerrainHeight(region, x, z);
     pos.setY(i, y);
 
-    const n = (Math.sin(x * 0.17) * Math.cos(z * 0.17) + 1) * 0.5;
-    cTemp.copy(cMain).lerp(cSec, n * 0.7);
+    const n = (Math.sin(x * 0.14) * Math.cos(z * 0.14) + 1) * 0.5;
+    cTemp.copy(cBase).multiplyScalar(0.88 + n * 0.22);
 
-    // Village & north road cobblestone tint
+    // Subtle sunlit road & village warm tinting
     const dVillage = Math.hypot(x - region.villageCenter[0], z - region.villageCenter[1]);
     const roadMask = z < 16 && z > -70 ? 1 - smoothstep(2.6, 5.2, Math.abs(x)) : 0;
     const villageMask = 1 - smoothstep(9, 15, dVillage);
-    const pathBlend = Math.max(roadMask * 0.85, villageMask * 0.65);
-    cTemp.lerp(cPath, pathBlend);
+    cTemp.lerp(cPath, Math.max(roadMask * 0.5, villageMask * 0.4));
 
-    // Boss arena stone ring
-    const dBoss = Math.hypot(x - region.bossArena[0], z - region.bossArena[1]);
-    if (dBoss < 16) {
-      cTemp.lerp(region.biome === 'desert' ? new THREE.Color(0x6e3124) : new THREE.Color(0x4f5569), 0.75);
-    }
-
-    // Elevated mountains / border cliffs
+    // Distant cliffs
     if (y > 4.2) {
       cTemp.lerp(cRock, Math.min(1, (y - 4.2) / 6));
     }
@@ -111,45 +102,110 @@ export function createTerrainMesh(region: RegionDef, segments = 88): THREE.Group
   geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   geo.computeVertexNormals();
 
+  // Painterly tiled anime ground texture!
+  const groundTex = createGroundTexture(region.biome);
   const mat = new THREE.MeshStandardMaterial({
+    map: groundTex,
     vertexColors: true,
-    roughness: 0.88,
-    metalness: 0.04,
+    roughness: 0.9,
+    metalness: 0.02,
   });
 
   const terrain = new THREE.Mesh(geo, mat);
   terrain.receiveShadow = true;
   group.add(terrain);
 
-  // Shimmering water / lava plane
-  const waterGeo = new THREE.PlaneGeometry(totalSize, totalSize, 16, 16);
+  // Mondstadt-style golden cobblestone circular village plaza + paved avenue!
+  const cobbleTint = region.biome === 'citadel' ? '#8c93b5' : region.biome === 'snow' ? '#c9d9eb' : '#e0cfa8';
+  const mortarTint = region.biome === 'citadel' ? '#565b78' : region.biome === 'snow' ? '#95adc7' : '#a89670';
+  const cobbleTex = createCobbleTexture(cobbleTint, mortarTint);
+  const plazaMat = new THREE.MeshStandardMaterial({ map: cobbleTex, roughness: 0.85, metalness: 0.05 });
+
+  const plaza = new THREE.Mesh(new THREE.CircleGeometry(15.5, 48), plazaMat);
+  plaza.rotation.x = -Math.PI / 2;
+  plaza.position.set(region.villageCenter[0], 0.16, region.villageCenter[1]);
+  plaza.receiveShadow = true;
+  group.add(plaza);
+
+  // Stone border curb ring around Mondstadt plaza
+  const curb = new THREE.Mesh(
+    new THREE.RingGeometry(15.1, 15.9, 48),
+    new THREE.MeshStandardMaterial({ color: region.biome === 'citadel' ? 0x9aa2c4 : 0xebe0ca, roughness: 0.75 })
+  );
+  curb.rotation.x = -Math.PI / 2;
+  curb.position.set(region.villageCenter[0], 0.18, region.villageCenter[1]);
+  curb.receiveShadow = true;
+  group.add(curb);
+
+  // Paved cobblestone road running north toward boss arena
+  const roadTex = cobbleTex.clone();
+  roadTex.needsUpdate = true;
+  roadTex.repeat.set(1.5, 11);
+  const road = new THREE.Mesh(
+    new THREE.PlaneGeometry(5.6, 52),
+    new THREE.MeshStandardMaterial({ map: roadTex, roughness: 0.85 })
+  );
+  road.rotation.x = -Math.PI / 2;
+  road.position.set(0, 0.19, -34);
+  road.receiveShadow = true;
+  group.add(road);
+
+  // Instanced swaying anime 3D grass tufts (single draw call for iPhone Safari 60fps!)
+  if (region.biome === 'forest' || region.biome === 'autumn') {
+    const grassCount = 460;
+    const tuftGeo = new THREE.ConeGeometry(0.18, 0.78, 3);
+    tuftGeo.translate(0, 0.36, 0);
+    const grassColor = region.biome === 'autumn' ? 0xefb948 : 0x76d156;
+    const grassMat = new THREE.MeshStandardMaterial({
+      color: grassColor,
+      roughness: 0.85,
+      emissive: region.biome === 'autumn' ? 0x3b2600 : 0x183810,
+      emissiveIntensity: 0.18,
+    });
+    const inst = new THREE.InstancedMesh(tuftGeo, grassMat, grassCount);
+    const dummy = new THREE.Object3D();
+    let placed = 0;
+    for (let i = 0; i < grassCount * 2 && placed < grassCount; i++) {
+      const gx = (Math.sin(i * 12.9898) * 43758.5453 % 1) * (region.size - 24);
+      const gz = (Math.cos(i * 78.233) * 24634.6345 % 1) * (region.size - 24);
+      const dV = Math.hypot(gx - region.villageCenter[0], gz - region.villageCenter[1]);
+      const dB = Math.hypot(gx - region.bossArena[0], gz - region.bossArena[1]);
+      if (dV < 17 || dB < 16 || Math.abs(gx) < 4.5 && gz < 10 && gz > -68) continue;
+      const gy = getTerrainHeight(region, gx, gz);
+      if (gy < region.waterLevel + 0.35) continue;
+      dummy.position.set(gx, gy - 0.05, gz);
+      dummy.rotation.set((Math.random() - 0.5) * 0.2, Math.random() * Math.PI * 2, (Math.random() - 0.5) * 0.2);
+      const sc = 0.75 + Math.random() * 0.85;
+      dummy.scale.set(sc * 1.15, sc, sc * 1.15);
+      dummy.updateMatrix();
+      inst.setMatrixAt(placed++, dummy.matrix);
+    }
+    inst.count = placed;
+    inst.name = 'swaying_grass';
+    group.add(inst);
+  }
+
+  // Animated stylized GLSL water / lava shader plane
+  const waterGeo = new THREE.PlaneGeometry(totalSize, totalSize, 32, 32);
   waterGeo.rotateX(-Math.PI / 2);
-  const waterMat = new THREE.MeshStandardMaterial({
-    color: region.waterColor,
-    roughness: region.biome === 'desert' ? 0.25 : 0.16,
-    metalness: 0.22,
-    transparent: region.biome !== 'desert',
-    opacity: region.biome === 'desert' ? 0.96 : 0.78,
-    emissive: region.biome === 'desert' ? 0x6e1800 : 0x0b2e45,
-    emissiveIntensity: region.biome === 'desert' ? 0.75 : 0.18,
-  });
+  const waterMat = createAnimeWaterMaterial(region.waterColor, region.biome === 'desert');
   const water = new THREE.Mesh(waterGeo, waterMat);
   water.position.y = region.waterLevel;
   water.name = 'region_water';
-  water.receiveShadow = true;
   group.add(water);
 
-  // Boss arena glowing rune ring
-  const ringGeo = new THREE.RingGeometry(13.2, 14.5, 48);
+  // Boss arena glowing elemental rune ring
+  const ringGeo = new THREE.RingGeometry(13.2, 14.8, 48);
   ringGeo.rotateX(-Math.PI / 2);
   const ringMat = new THREE.MeshBasicMaterial({
     color: region.biome === 'citadel' ? 0xb58df5 : region.biome === 'desert' ? 0xff5a26 : region.biome === 'snow' ? 0x7ad7f0 : 0xffd45c,
     transparent: true,
-    opacity: 0.6,
+    opacity: 0.72,
     side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending,
   });
   const bossRing = new THREE.Mesh(ringGeo, ringMat);
-  bossRing.position.set(region.bossArena[0], getTerrainHeight(region, region.bossArena[0], region.bossArena[1]) + 0.12, region.bossArena[1]);
+  bossRing.position.set(region.bossArena[0], getTerrainHeight(region, region.bossArena[0], region.bossArena[1]) + 0.14, region.bossArena[1]);
   bossRing.name = 'boss_arena_ring';
   group.add(bossRing);
 
