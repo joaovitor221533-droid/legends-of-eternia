@@ -99,6 +99,7 @@ export class VRMController {
   private blinkPhase = 0;
   private catalyst: THREE.Object3D | null;
   private hasWeapon = false;
+  private weaponFingerCurl = 1.05;
   private baseHipY = 0.95;
   private tmpEuler = new THREE.Euler();
   private tmpQuat = new THREE.Quaternion();
@@ -122,23 +123,43 @@ export class VRMController {
   }
 
   /**
-   * Attaches a 3D weapon firmly into the character's rightHand socket,
-   * normalizing its true bounding-box length and aligning the grip/hilt
-   * directly inside the closed palm so it never floats above the head.
+   * Dynamically anchors a 3D weapon into the character's raw hand bone socket
+   * by measuring the skeleton's own wrist->knuckle palm center and applying the
+   * per-character/per-VRM offset, rotation, length, and grip ratio.
    */
   public attachWeaponToHand(
     weaponRoot: THREE.Group,
     opts?: {
       targetLength?: number;
       gripRatio?: number;
+      palmFactor?: number;
       rot?: [number, number, number];
       offset?: [number, number, number];
+      fingerCurl?: number;
+      hand?: 'right' | 'left';
     }
   ): void {
+    const isLeft = opts?.hand === 'left';
+    const boneName = isLeft ? 'leftHand' : 'rightHand';
     const hand =
-      this.vrm.humanoid?.getRawBoneNode('rightHand') ||
-      this.vrm.humanoid?.getNormalizedBoneNode('rightHand');
+      this.vrm.humanoid?.getRawBoneNode(boneName) ||
+      this.vrm.humanoid?.getNormalizedBoneNode(boneName);
     if (!hand) return;
+
+    // Dynamically measure the skeleton's real palm center from its own finger bones!
+    const midBone = this.vrm.humanoid?.getRawBoneNode(isLeft ? 'leftMiddleProximal' : 'rightMiddleProximal');
+    const idxBone = this.vrm.humanoid?.getRawBoneNode(isLeft ? 'leftIndexProximal' : 'rightIndexProximal');
+    const litBone = this.vrm.humanoid?.getRawBoneNode(isLeft ? 'leftLittleProximal' : 'rightLittleProximal');
+
+    const palmFactor = opts?.palmFactor ?? 0.82;
+    const palmAnchor = new THREE.Vector3(isLeft ? -0.06 : 0.06, 0, 0);
+    if (midBone) {
+      palmAnchor.copy(midBone.position).multiplyScalar(palmFactor);
+      if (idxBone && litBone) {
+        // Center Z precisely between index and pinky knuckles
+        palmAnchor.z = (idxBone.position.z + litBone.position.z) * 0.5 * palmFactor;
+      }
+    }
 
     // Reset transforms before measuring real weapon dimensions
     weaponRoot.position.set(0, 0, 0);
@@ -167,15 +188,19 @@ export class VRMController {
     pivot.add(weaponRoot);
     pivot.scale.setScalar(finalScale);
 
-    // VRM 0.x raw rightHand runs along local +X toward fingertips (rotated 180° by rotateVRM0)
-    const off = opts?.offset ?? [0.06, -0.01, -0.02];
-    pivot.position.set(off[0] / sceneScale, off[1] / sceneScale, off[2] / sceneScale);
+    const off = opts?.offset ?? [0, 0, 0];
+    pivot.position.set(
+      palmAnchor.x + off[0],
+      palmAnchor.y + off[1],
+      palmAnchor.z + off[2]
+    );
 
-    const rot = opts?.rot ?? [-Math.PI * 0.42, 0, 0];
+    const rot = opts?.rot ?? [-Math.PI * 0.42, 0.08, 0.04];
     pivot.rotation.set(rot[0], rot[1], rot[2]);
 
     hand.add(pivot);
     this.hasWeapon = true;
+    this.weaponFingerCurl = opts?.fingerCurl ?? 1.05;
   }
 
   private setBone(name: Parameters<NonNullable<VRM['humanoid']>['getNormalizedBoneNode']>[0], rx: number, ry: number, rz: number, lerp = 0.24): void {
@@ -313,7 +338,7 @@ export class VRMController {
 
     // Keep right-hand fingers curled firmly around the weapon hilt
     if (this.hasWeapon) {
-      const curl = 1.05;
+      const curl = this.weaponFingerCurl;
       this.setBone('rightIndexProximal', 0, 0, curl, 0.5);
       this.setBone('rightIndexIntermediate', 0, 0, curl * 0.85, 0.5);
       this.setBone('rightMiddleProximal', 0, 0, curl, 0.5);

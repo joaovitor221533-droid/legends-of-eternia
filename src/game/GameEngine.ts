@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { ENEMY_ARCHETYPES } from '../data/enemies';
 import { HERO_MAP, HEROES } from '../data/heroes';
+import { resolveWeaponSocket } from '../data/weaponSockets';
 import { ITEM_MAP, SHOPS } from '../data/items';
 import { INTRO_CUTSCENE, QUEST_MAP, QUESTS } from '../data/quests';
 import { REGIONS } from '../data/regions';
@@ -650,15 +651,8 @@ export class GameEngine {
               emissive: def.auraHex,
               emissiveIntensity: 0.2,
             });
-            const isBow = def.vrmWeapon.url.includes('bow');
-            const isAxe = def.vrmWeapon.url.includes('axe');
-            const isClaymore = def.vrmWeapon.url.includes('claymore');
-            vrmCtrl.attachWeaponToHand(wpn.root, {
-              targetLength: isClaymore ? 1.4 : isAxe ? 1.22 : isBow ? 1.2 : 1.12,
-              gripRatio: isBow ? 0.5 : isAxe ? 0.3 : isClaymore ? 0.16 : 0.18,
-              rot: isBow ? [0, -Math.PI * 0.5, 0] : [-Math.PI * 0.42, 0, 0],
-              offset: isBow ? [0.06, 0.0, -0.02] : [0.06, -0.01, -0.02],
-            });
+            const sock = resolveWeaponSocket(def.id, def.vrmUrl);
+            vrmCtrl.attachWeaponToHand(wpn.root, sock);
           } catch {
             // Optional weapon failed; character still renders cleanly
           }
