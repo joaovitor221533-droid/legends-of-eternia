@@ -22,13 +22,14 @@ export function CharacterSelect({ selectedId, onSelect, onConfirm, onBack }: Pro
   return (
     <div className="select-overlay">
       <div className="select-topbar">
-        <button id="btn-select-back" className="btn-secondary btn-sm" onClick={onBack}>
+        <button id="btn-select-back" className="btn-secondary btn-sm select-back-btn" onClick={onBack}>
           <ArrowLeft size={16} />
           Voltar
         </button>
         <h2 className="select-heading">ESCOLHA SEU HERÓI</h2>
-        <div style={{ width: 78 }} />
       </div>
+
+      <div className="select-stage-spacer" />
 
       <div className="select-roster">
         {HEROES.map((h) => (
@@ -52,24 +53,25 @@ export function CharacterSelect({ selectedId, onSelect, onConfirm, onBack }: Pro
       </div>
 
       <div className="select-detail">
-        <div>
-          <h3 className="hero-detail-title">{hero.name}</h3>
-          <p className="hero-detail-sub">{hero.title}</p>
-        </div>
-
-        <div className="tag-row">
-          <span className="tag">
-            <Sparkles size={11} style={{ verticalAlign: 'middle', marginRight: 4 }} />
-            {hero.element}
-          </span>
-          <span className="tag">
-            <Swords size={11} style={{ verticalAlign: 'middle', marginRight: 4 }} />
-            {hero.weaponType}
-          </span>
-          <span className="tag">
-            <Shield size={11} style={{ verticalAlign: 'middle', marginRight: 4 }} />
-            HP {hero.baseHp}
-          </span>
+        <div className="hero-detail-head">
+          <div>
+            <h3 className="hero-detail-title">{hero.name}</h3>
+            <p className="hero-detail-sub">{hero.title}</p>
+          </div>
+          <div className="tag-row">
+            <span className="tag">
+              <Sparkles size={11} style={{ verticalAlign: 'middle', marginRight: 4 }} />
+              {hero.element}
+            </span>
+            <span className="tag">
+              <Swords size={11} style={{ verticalAlign: 'middle', marginRight: 4 }} />
+              {hero.weaponType}
+            </span>
+            <span className="tag">
+              <Shield size={11} style={{ verticalAlign: 'middle', marginRight: 4 }} />
+              HP {hero.baseHp}
+            </span>
+          </div>
         </div>
 
         <p className="hero-detail-lore">{hero.lore}</p>

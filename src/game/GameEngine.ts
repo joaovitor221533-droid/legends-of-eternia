@@ -438,10 +438,14 @@ export class GameEngine {
     if (!def) return;
     this.audio.sfxClick();
     this.heroDef = def;
-    await this.spawnPlayer(def, this.mode === 'select');
+    this.emitSnapshot();
     if (this.selectGroup) {
       const r = this.selectGroup.getObjectByName('select_ring') as THREE.Mesh | undefined;
       if (r && r.material instanceof THREE.MeshBasicMaterial) r.material.color.setHex(def.auraHex);
+    }
+    await this.spawnPlayer(def, this.mode === 'select');
+    if (this.heroDef.id !== heroId) return; // Ignore stale switch if user tapped another hero
+    if (this.selectGroup) {
       if (this.playerRoot) {
         this.playerRoot.position.set(0, 62.35, 0);
         this.playerRoot.rotation.y = 0;
@@ -624,6 +628,13 @@ export class GameEngine {
       tint: def.tintHex,
       useToon: true,
     });
+    if (this.heroDef.id !== def.id) return;
+    if (this.playerRoot) {
+      this.scene.remove(this.playerRoot);
+      this.playerCtrl?.dispose();
+      this.playerRoot = null;
+      this.playerCtrl = null;
+    }
     if (def.attachWeapon) {
       await this.assets.attachToBone(
         inst.model,
@@ -1464,8 +1475,14 @@ export class GameEngine {
         this.playerRoot.rotation.y += dt * 0.45;
       }
       this.playerCtrl?.update(dt);
-      this.camera.position.set(0, 64.0, 5.2);
-      this.camera.lookAt(0, 63.2, 0);
+      const isPortrait = this.camera.aspect < 0.85;
+      if (isPortrait) {
+        this.camera.position.set(0, 63.85, 7.6);
+        this.camera.lookAt(0, 61.85, 0);
+      } else {
+        this.camera.position.set(0, 64.0, 5.4);
+        this.camera.lookAt(0, 63.2, 0);
+      }
       this.sky.update(dt, 0.38, new THREE.Vector3(0, 62, 0));
     } else if (this.mode === 'playing') {
       this.playTimeSec += dt;
