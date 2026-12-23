@@ -1850,7 +1850,7 @@ export class GameEngine {
 
     // Gravity, Grounding & Water Buoyancy
     const groundY = getTerrainHeight(this.region, this.playerPos.x, this.playerPos.z);
-    const swimSurfaceY = this.region.waterLevel - 0.85 + Math.sin(performance.now() * 0.004) * 0.05;
+    const swimSurfaceY = this.region.waterLevel - 0.94 + Math.sin(performance.now() * 0.004) * 0.04;
     if (this.isSwimming) {
       const targetY = Math.max(groundY, swimSurfaceY);
       const dy = targetY - this.playerPos.y;

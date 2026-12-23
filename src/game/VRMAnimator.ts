@@ -266,6 +266,7 @@ export class VRMController {
       this.setBone('hips', isRun ? -0.1 : -0.03, s * 0.08, s * 0.03, 0.28);
       this.setBone('spine', isRun ? -0.14 : -0.05, -s * 0.06, 0, 0.25);
       this.setBone('chest', -0.05, -s * 0.04, 0, 0.25);
+      this.setBone('neck', 0, 0, 0, 0.25);
       this.setBone('head', isRun ? 0.12 : 0.04, 0, 0, 0.22);
 
       // Legs swing forward (+X) and knees bend back (-X)
@@ -338,21 +339,25 @@ export class VRMController {
       this.setBone('spine', 0.24, 0.12, 0, 0.4);
       this.setBone('head', 0.16, -0.12, 0, 0.4);
     } else if (this.anim === 'swim') {
-      // Rhythmic anime swimming stroke (forward lean, sweeping arms, fluttering legs)
-      const stroke = Math.sin(t * 4.4);
-      const kick = Math.sin(t * 8.2);
-      this.setBone('hips', -0.42, stroke * 0.14, 0, 0.2);
-      this.setBone('spine', -0.22, -stroke * 0.1, 0, 0.2);
-      this.setBone('chest', -0.1, -stroke * 0.08, 0, 0.2);
-      this.setBone('head', 0.45, 0, 0, 0.2);
-      this.setBone('rightUpperArm', 0.4 + stroke * 0.55, 0.42, -0.78 - stroke * 0.28, 0.24);
-      this.setBone('rightLowerArm', 0, 0.55 + Math.max(0, -stroke) * 0.4, 0, 0.22);
-      this.setBone('leftUpperArm', 0.4 - stroke * 0.55, -0.42, 0.78 - stroke * 0.28, 0.24);
-      this.setBone('leftLowerArm', 0, -0.55 - Math.max(0, stroke) * 0.4, 0, 0.22);
-      this.setBone('leftUpperLeg', 0.22 + kick * 0.3, 0, -0.05, 0.28);
-      this.setBone('rightUpperLeg', 0.22 - kick * 0.3, 0, 0.05, 0.28);
-      this.setBone('leftLowerLeg', -0.28 - Math.max(0, kick) * 0.32, 0, 0, 0.26);
-      this.setBone('rightLowerLeg', -0.28 - Math.max(0, -kick) * 0.32, 0, 0, 0.26);
+      // Verified horizontal face-down (de bruços) freestyle stroke in VRM 0.x bone space:
+      // hips.rx = -1.38 (-79°) + spine.rx = -0.10 + chest.rx = -0.04 pitches body flat face-down;
+      // neck/head lift positively so eyes stay above the waterline looking straight ahead;
+      // arms alternate reaching +0.96m forward (+Z world) and pulling down/back through water.
+      const stroke = Math.sin(t * 4.2);
+      const kick = Math.sin(t * 8.4);
+      this.setBone('hips', -1.38, 0, stroke * 0.14, 0.22);
+      this.setBone('spine', -0.1, stroke * 0.08, 0, 0.22);
+      this.setBone('chest', -0.04, stroke * 0.06, 0, 0.22);
+      this.setBone('neck', 0.55, 0, 0, 0.22);
+      this.setBone('head', 0.75, 0, 0, 0.22);
+      this.setBone('rightUpperArm', 0, -stroke * 0.55, 0.25 + stroke * 0.72, 0.24);
+      this.setBone('rightLowerArm', 0, 0.25 + Math.max(0, -stroke) * 0.45, 0.15, 0.24);
+      this.setBone('leftUpperArm', 0, -stroke * 0.55, -0.25 + stroke * 0.72, 0.24);
+      this.setBone('leftLowerArm', 0, -0.25 - Math.max(0, stroke) * 0.45, -0.15, 0.24);
+      this.setBone('leftUpperLeg', 0.18 * kick, 0, -0.04, 0.28);
+      this.setBone('rightUpperLeg', -0.18 * kick, 0, 0.04, 0.28);
+      this.setBone('leftLowerLeg', -0.12 - Math.max(0, -kick) * 0.22, 0, 0, 0.26);
+      this.setBone('rightLowerLeg', -0.12 - Math.max(0, kick) * 0.22, 0, 0, 0.26);
     } else if (this.anim === 'death') {
       this.setBone('spine', 0.95, 0, 0, 0.14);
       this.setBone('rightUpperArm', 0.1, 0, -1.1, 0.14);

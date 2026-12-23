@@ -107,6 +107,11 @@ export class EntityController {
       this.model.position.y = this.baseModelY + Math.sin(this.procTime * 2.1) * 0.035;
       this.model.scale.y = Math.abs(this.model.scale.x) * (1 + Math.sin(this.procTime * 2.1) * 0.015);
     }
+    // Pitch GLB characters horizontal face-down (de bruços) when swimming, return upright on land
+    const targetPitch = this.current === 'swim' ? Math.PI * 0.44 : 0;
+    if (Math.abs(this.model.rotation.x - targetPitch) > 0.002) {
+      this.model.rotation.x += (targetPitch - this.model.rotation.x) * Math.min(1, dt * 8.5);
+    }
   }
 
   public dispose(): void {
