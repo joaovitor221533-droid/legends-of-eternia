@@ -13,6 +13,7 @@ export function TitleScreen({ hasSave, onNewGame, onContinue, onOpenSettings }: 
       <div className="title-header">
         <p className="title-sub">Crônicas da Estrela Primordial</p>
         <h1 className="title-main">LEGENDS OF ETERNIA</h1>
+        <p className="title-creator">Criado por: José Vitor Rodrigues Fernandes</p>
         <div className="title-divider" />
       </div>
 
