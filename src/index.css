@@ -1743,3 +1743,226 @@ body,
     transform-origin: bottom right;
   }
 }
+
+/* ==================== VILA AURORA GUIDED TUTORIAL ==================== */
+.tutorial-wrap {
+  position: fixed;
+  left: 50%;
+  bottom: calc(114px + var(--safe-bottom));
+  transform: translateX(-50%);
+  width: min(640px, calc(100vw - 24px));
+  z-index: 42;
+  pointer-events: none;
+  animation: fadeUp 0.35s ease-out;
+}
+
+.tutorial-card {
+  pointer-events: auto;
+  background: linear-gradient(160deg, rgba(12, 18, 30, 0.92), rgba(20, 26, 42, 0.9));
+  border: 1px solid rgba(244, 200, 100, 0.58);
+  border-radius: 16px;
+  padding: 14px 16px 12px;
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.58), 0 0 24px rgba(244, 200, 100, 0.14);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  color: var(--ink-ivory);
+}
+
+.tutorial-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+
+.tutorial-title-group {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.tutorial-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--gold-bright);
+}
+
+.tutorial-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: clamp(0.95rem, 2.4vw, 1.18rem);
+  font-weight: 700;
+  color: var(--ink-ivory);
+}
+
+.tutorial-audio-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.tutorial-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 999px;
+  border: 1px solid rgba(244, 200, 100, 0.35);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--ink-ivory);
+  cursor: pointer;
+  transition: background 0.18s ease, border-color 0.18s ease;
+}
+.tutorial-icon-btn:hover {
+  background: rgba(244, 200, 100, 0.16);
+  border-color: var(--gold-bright);
+}
+.tutorial-icon-btn.speaking {
+  border-color: #62e6ff;
+  color: #8cf2ff;
+  box-shadow: 0 0 12px rgba(98, 230, 255, 0.45);
+}
+
+.tutorial-skip-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--ink-cream);
+  font-size: 0.74rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.18s ease, border-color 0.18s ease;
+}
+.tutorial-skip-btn:hover {
+  background: rgba(255, 130, 90, 0.2);
+  border-color: rgba(255, 150, 110, 0.75);
+}
+
+.tutorial-text {
+  margin: 0;
+  font-size: clamp(0.84rem, 2vw, 0.94rem);
+  line-height: 1.5;
+  color: #f6f1e3;
+  min-height: 3.1em;
+  cursor: pointer;
+}
+
+.tutorial-cursor {
+  display: inline-block;
+  margin-left: 2px;
+  color: var(--gold-bright);
+  animation: tutorialBlink 0.75s steps(2, start) infinite;
+}
+
+@keyframes tutorialBlink {
+  to {
+    visibility: hidden;
+  }
+}
+
+.tutorial-tip {
+  margin-top: 8px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  background: rgba(244, 200, 100, 0.1);
+  border-left: 3px solid var(--gold-bright);
+  font-size: 0.74rem;
+  color: #f8e5b4;
+}
+
+.tutorial-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.tutorial-dots {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.tutorial-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.2);
+  transition: width 0.2s ease, background 0.2s ease;
+}
+.tutorial-dot.done {
+  background: rgba(244, 200, 100, 0.55);
+}
+.tutorial-dot.active {
+  width: 18px;
+  background: var(--gold-bright);
+}
+
+.tutorial-step-count {
+  margin-left: 6px;
+  font-size: 0.72rem;
+  color: var(--ink-muted);
+  font-weight: 600;
+}
+
+.tutorial-nav {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.tutorial-nav-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 7px 14px;
+  border-radius: 10px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+  border: 1px solid transparent;
+  transition: transform 0.12s ease, filter 0.15s ease;
+}
+.tutorial-nav-btn:active {
+  transform: scale(0.97);
+}
+.tutorial-nav-btn.primary {
+  background: linear-gradient(135deg, #f4c864, #d99b2f);
+  color: #18130a;
+  box-shadow: 0 4px 14px rgba(244, 200, 100, 0.35);
+}
+.tutorial-nav-btn.secondary {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.22);
+  color: var(--ink-ivory);
+}
+
+/* On mobile phones, dock tutorial near top-center so joystick & action buttons remain unobstructed */
+@media (max-width: 900px) {
+  .tutorial-wrap {
+    top: calc(74px + var(--safe-top));
+    bottom: auto;
+    width: min(440px, calc(100vw - 20px));
+  }
+  .tutorial-card {
+    padding: 11px 12px 10px;
+  }
+  .tutorial-text {
+    font-size: 0.8rem;
+    min-height: 2.8em;
+  }
+}

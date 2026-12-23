@@ -34,6 +34,7 @@ interface Props {
   onTitle: () => void;
   onResetSave: () => void;
   onChangeHero: () => void;
+  onReplayTutorial?: () => void;
 }
 
 const STAT_META: { key: keyof BaseStats; label: string; tip: string }[] = [
@@ -59,6 +60,7 @@ export function MenuModals({
   onTitle,
   onResetSave,
   onChangeHero,
+  onReplayTutorial,
 }: Props) {
   const hero = HERO_MAP[snap.heroId];
   const shop = snap.openShopId ? SHOPS[snap.openShopId] : null;
@@ -457,6 +459,11 @@ export function MenuModals({
               <button className="btn-secondary" onClick={() => { onSave(); onClose(); }}>
                 SALVAR AGORA
               </button>
+              {onReplayTutorial && (
+                <button className="btn-secondary" onClick={onReplayTutorial}>
+                  REVER TUTORIAL
+                </button>
+              )}
               <button className="btn-secondary" onClick={onChangeHero}>
                 TROCAR DE HERÓI
               </button>

@@ -7,14 +7,19 @@ import { HUD } from './components/HUD';
 import { MenuModals, type MenuTab } from './components/MenuModals';
 import { MobileControls } from './components/MobileControls';
 import { TitleScreen } from './components/TitleScreen';
+import { TutorialOverlay } from './components/TutorialOverlay';
 import { GameEngine } from './game/GameEngine';
 import type { GameSnapshot } from './types/game';
+
+const TUTORIAL_DONE_KEY = 'loe_tutorial_done_v1';
 
 export default function App() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const engineRef = useRef<GameEngine | null>(null);
   const [snap, setSnap] = useState<GameSnapshot | null>(null);
   const [menuTab, setMenuTab] = useState<MenuTab | null>(null);
+  const [tutorialOpen, setTutorialOpen] = useState(false);
+  const tutorialPendingRef = useRef(false);
 
   useEffect(() => {
     if (!canvasRef.current) return;
@@ -41,6 +46,23 @@ export default function App() {
       setMenuTab(null);
     }
   }, [snap?.mode, menuTab]);
+
+  // Launch Vila Aurora guided tutorial right after New Game intro cutscene concludes
+  useEffect(() => {
+    if (tutorialPendingRef.current && snap?.mode === 'playing' && snap.regionId === 'aethelgard') {
+      tutorialPendingRef.current = false;
+      setTutorialOpen(true);
+    }
+  }, [snap?.mode, snap?.regionId]);
+
+  const finishTutorial = () => {
+    setTutorialOpen(false);
+    try {
+      localStorage.setItem(TUTORIAL_DONE_KEY, '1');
+    } catch {
+      // ignore
+    }
+  };
 
   const isTouchDevice =
     typeof window !== 'undefined' &&
@@ -87,7 +109,11 @@ export default function App() {
         <TitleScreen
           hasSave={snap.hasSave}
           onNewGame={() => engineRef.current?.openCharacterSelect()}
-          onContinue={() => void engineRef.current?.continueGame()}
+          onContinue={() => {
+            tutorialPendingRef.current = false;
+            setTutorialOpen(false);
+            void engineRef.current?.continueGame();
+          }}
           onOpenSettings={() => setMenuTab('settings')}
         />
       )}
@@ -97,7 +123,16 @@ export default function App() {
         <CharacterSelect
           selectedId={snap.heroId}
           onSelect={(id) => void engineRef.current?.previewHero(id)}
-          onConfirm={(id) => void engineRef.current?.startNewGame(id)}
+          onConfirm={(id) => {
+            try {
+              localStorage.removeItem(TUTORIAL_DONE_KEY);
+            } catch {
+              // ignore
+            }
+            tutorialPendingRef.current = true;
+            setTutorialOpen(false);
+            void engineRef.current?.startNewGame(id);
+          }}
           onBack={() => engineRef.current?.backToTitle()}
         />
       )}
@@ -135,6 +170,11 @@ export default function App() {
         </>
       )}
 
+      {/* Guided Vila Aurora Tutorial with Typewriter + Web Speech API (pt-BR) */}
+      {snap?.mode === 'playing' && tutorialOpen && !menuTab && (
+        <TutorialOverlay onComplete={finishTutorial} onSkip={finishTutorial} />
+      )}
+
       {/* Dialogue Cutscene */}
       {snap?.mode === 'dialogue' && snap.dialogue && (
         <DialogueOverlay
@@ -159,16 +199,23 @@ export default function App() {
           onUpdateSettings={(s) => engineRef.current?.updateSettings(s)}
           onSave={() => engineRef.current?.saveGame()}
           onTitle={() => {
+            setTutorialOpen(false);
             setMenuTab(null);
             engineRef.current?.backToTitle();
           }}
           onResetSave={() => {
+            setTutorialOpen(false);
             setMenuTab(null);
             engineRef.current?.resetSaveAndRestart();
           }}
           onChangeHero={() => {
+            setTutorialOpen(false);
             setMenuTab(null);
             engineRef.current?.openCharacterSelect();
+          }}
+          onReplayTutorial={() => {
+            closeMenu();
+            setTutorialOpen(true);
           }}
         />
       )}
