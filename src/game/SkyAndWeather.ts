@@ -79,11 +79,24 @@ export class SkyAndWeather {
     this.skyMesh = new THREE.Mesh(new THREE.SphereGeometry(480, 28, 18), this.skyMat);
     scene.add(this.skyMesh);
 
-    // Sun / Moon orb
+    // Sun / Moon orb + soft atmospheric corona halo
     this.sunOrb = new THREE.Mesh(
       new THREE.SphereGeometry(10, 16, 16),
       new THREE.MeshBasicMaterial({ color: 0xfff8d6 })
     );
+    const sunHalo = new THREE.Sprite(
+      new THREE.SpriteMaterial({
+        map: this.glowTex,
+        color: 0xffefc2,
+        transparent: true,
+        opacity: 0.65,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        fog: false,
+      })
+    );
+    sunHalo.scale.setScalar(84);
+    this.sunOrb.add(sunHalo);
     scene.add(this.sunOrb);
 
     // Fluffy anime cumulus cloud ring drifting around the horizon (Mondstadt signature!)
@@ -309,6 +322,12 @@ export class SkyAndWeather {
     this.hemiLight.groundColor.setHex(
       this.currentRegion?.biome === 'citadel' ? 0x303452 : this.currentRegion?.biome === 'snow' ? 0x7392b3 : 0x425e36
     );
+    this.rimLight.color.copy(
+      this.currentRegion?.biome === 'citadel'
+        ? new THREE.Color(0xa699ff)
+        : new THREE.Color(0x8ec2f5).lerp(new THREE.Color(0xffcf99), sunsetFactor * 0.72)
+    );
+    this.rimLight.intensity = 0.38 + sunsetFactor * 0.28 + dayFactor * 0.12;
 
     if (this.scene.fog && this.scene.fog instanceof THREE.Fog) {
       this.scene.fog.color.copy(horCol);

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { FloatingTextItem } from '../types/game';
-import { createRibbonTexture, createSoftSpriteTexture } from './ProceduralTextures';
+import { createMagicCircleTexture, createRibbonTexture, createSoftSpriteTexture } from './ProceduralTextures';
 
 interface ActiveVfx {
   mesh: THREE.Object3D;
@@ -22,7 +22,8 @@ interface WorldFloatingText {
 /**
  * Genshin-inspired additive anime combat VFX:
  * layered ribbon slash arcs, iridescent Hydro/elemental waves, sparkle sprites,
- * rising light beams, double shockwaves, and floating combat numbers.
+ * rising light beams, arcane magic circles, crystal shards, lightning bolts,
+ * double shockwaves, and floating combat numbers.
  */
 export class VFXSystem {
   private scene: THREE.Scene;
@@ -36,17 +37,23 @@ export class VFXSystem {
   private ribbonGeo = new THREE.CylinderGeometry(2.6, 2.8, 0.55, 28, 1, true, 0, Math.PI * 1.7);
   private beamGeo = new THREE.CylinderGeometry(0.55, 1.35, 18, 16, 1, true);
   private coreGeo = new THREE.SphereGeometry(0.65, 14, 14);
+  private circleGeo = new THREE.PlaneGeometry(2, 2);
+  private shardGeo = new THREE.OctahedronGeometry(0.32, 0);
 
   private glowTex: THREE.CanvasTexture;
   private sparkleTex: THREE.CanvasTexture;
   private ribbonTex: THREE.CanvasTexture;
+  private magicCircleTex: THREE.CanvasTexture;
 
   constructor(scene: THREE.Scene) {
     this.scene = scene;
     this.ringGeo.rotateX(-Math.PI / 2);
+    this.circleGeo.rotateX(-Math.PI / 2);
+    this.shardGeo.scale(0.55, 2.35, 0.55);
     this.glowTex = createSoftSpriteTexture('glow');
     this.sparkleTex = createSoftSpriteTexture('sparkle');
     this.ribbonTex = createRibbonTexture();
+    this.magicCircleTex = createMagicCircleTexture();
   }
 
   public addFloatingText(pos: THREE.Vector3, text: string, kind: FloatingTextItem['kind'] = 'normal'): void {
@@ -231,13 +238,126 @@ export class VFXSystem {
       },
     });
     this.spawnShockwave(pos, 5.5, color, duration);
+    this.spawnMagicCircle(pos, 3.6, color, duration + 0.25, false);
     this.spawnElementalRibbon(pos, color, 0xffffff, duration);
   }
 
   public spawnHealAura(pos: THREE.Vector3, color = 0x66f0a5): void {
     this.spawnShockwave(pos, 4.2, color, 0.78);
+    this.spawnMagicCircle(pos, 3.2, color, 1.05, false);
     this.spawnElementalRibbon(pos, color, 0x7ad7f0, 0.95);
     this.spawnBurst(pos, color, 16, 3.6);
+  }
+
+  /** Intricate rotating arcane rune circle projected onto the ground beneath spells & ultimates */
+  public spawnMagicCircle(pos: THREE.Vector3, radius = 3.2, color = 0xffd45c, duration = 1.0, isHdr = false): void {
+    const mat = new THREE.MeshBasicMaterial({
+      map: this.magicCircleTex,
+      color: isHdr ? this.hdrColor(color, 2.2) : color,
+      transparent: true,
+      opacity: 0.92,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      toneMapped: !isHdr,
+    });
+    const mesh = new THREE.Mesh(this.circleGeo, mat);
+    mesh.position.set(pos.x, pos.y + 0.2, pos.z);
+    mesh.scale.setScalar(0.35);
+    this.scene.add(mesh);
+
+    this.effects.push({
+      mesh,
+      life: duration,
+      maxLife: duration,
+      update: (t, dt) => {
+        const ease = 1 - Math.pow(1 - Math.min(1, t * 3.0), 3);
+        const s = radius * (0.45 + ease * 0.55);
+        mesh.scale.setScalar(s);
+        mesh.rotation.y += dt * (isHdr ? 2.1 : 1.35);
+        mat.opacity = t < 0.15 ? (t / 0.15) * 0.92 : Math.max(0, (1 - (t - 0.15) / 0.85) * 0.92);
+      },
+    });
+  }
+
+  /** Radial burst of faceted ice/crystal shards shooting upward on nova/frost/arcane spells */
+  public spawnCrystalShards(pos: THREE.Vector3, color = 0x7ad7f0, count = 10, radius = 3.2): void {
+    const group = new THREE.Group();
+    const shards: { mesh: THREE.Mesh; mat: THREE.MeshBasicMaterial; targetH: number; ang: number }[] = [];
+    for (let i = 0; i < count; i++) {
+      const ang = (i / count) * Math.PI * 2 + (Math.random() - 0.5) * 0.25;
+      const dist = radius * (0.42 + Math.random() * 0.42);
+      const mat = new THREE.MeshBasicMaterial({
+        color: i % 3 === 0 ? 0xffffff : color,
+        transparent: true,
+        opacity: 0.9,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const m = new THREE.Mesh(this.shardGeo, mat);
+      const h = 0.75 + Math.random() * 0.85;
+      m.position.set(Math.cos(ang) * dist, 0.2, Math.sin(ang) * dist);
+      m.rotation.set(Math.sin(ang) * 0.42, -ang, -Math.cos(ang) * 0.42);
+      m.scale.set(0.65, 0.1, 0.65);
+      group.add(m);
+      shards.push({ mesh: m, mat, targetH: h, ang });
+    }
+    group.position.copy(pos);
+    this.scene.add(group);
+
+    this.effects.push({
+      mesh: group,
+      life: 0.82,
+      maxLife: 0.82,
+      update: (t) => {
+        const pop = Math.min(1, t * 4.5);
+        const fade = t < 0.55 ? 1 : Math.max(0, 1 - (t - 0.55) / 0.45);
+        for (const s of shards) {
+          s.mesh.scale.y = s.targetH * pop * (0.7 + fade * 0.3);
+          s.mesh.position.y = 0.25 + s.targetH * 0.38 * pop;
+          s.mat.opacity = fade * 0.88;
+        }
+      },
+    });
+  }
+
+  /** Jagged vertical thunderbolt strike with glowing outer halo */
+  public spawnLightningBolt(pos: THREE.Vector3, color = 0x99ebff): void {
+    const group = new THREE.Group();
+    const pts: THREE.Vector3[] = [];
+    const segs = 9;
+    for (let i = 0; i <= segs; i++) {
+      const f = i / segs;
+      const jitter = i === 0 || i === segs ? 0 : (1 - f * 0.4) * 1.15;
+      pts.push(
+        new THREE.Vector3(
+          (Math.random() - 0.5) * jitter * 2,
+          (1 - f) * 18,
+          (Math.random() - 0.5) * jitter * 2
+        )
+      );
+    }
+    const geo = new THREE.BufferGeometry().setFromPoints(pts);
+    const mat = new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 1 });
+    const bolt = new THREE.Line(geo, mat);
+    group.add(bolt);
+    const light = new THREE.PointLight(color, 7.0, 16, 1.8);
+    light.position.set(0, 1.5, 0);
+    group.add(light);
+    group.position.copy(pos);
+    this.scene.add(group);
+
+    this.effects.push({
+      mesh: group,
+      life: 0.36,
+      maxLife: 0.36,
+      update: (t) => {
+        mat.opacity = (1 - t) * (t < 0.15 || (t > 0.3 && t < 0.45) ? 1.0 : 0.72);
+        light.intensity = (1 - t) * 7.5;
+      },
+    });
+    this.spawnMagicCircle(pos, 3.8, color, 0.75, false);
+    this.spawnShockwave(pos, 4.8, color, 0.48);
   }
 
   /** Crisp expanding concentric water ripples + optional droplet splash on entry */
@@ -454,6 +574,7 @@ export class VFXSystem {
     };
     makeRing(1.05, color, 2.5);
     makeRing(0.76, 0xffd26b, 3.1);
+    this.spawnMagicCircle(pos, isUltimate ? radius * 0.72 : radius * 0.56, color, dur + 0.2, true);
     this.spawnFireFlash(pos, color, isUltimate ? 4.4 : 2.8, dur * 0.85);
     this.spawnFireEmbers(pos, color, isUltimate ? 28 : 16, isUltimate ? 8.0 : 5.2);
     if (isUltimate) {

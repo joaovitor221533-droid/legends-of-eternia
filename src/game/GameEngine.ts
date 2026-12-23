@@ -1168,13 +1168,16 @@ export class GameEngine {
       } else {
         this.vfx.spawnBurst(this.playerPos, skill.color, 14, 5);
         this.vfx.spawnShockwave(this.playerPos, skill.radius, skill.color, 0.4);
+        this.vfx.spawnMagicCircle(this.playerPos, skill.radius * 0.55, skill.color, 0.7, false);
       }
       this.dealAreaDamage(this.playerPos.x, this.playerPos.z, skill.radius, dmg, true);
     } else if (skill.kind === 'lightning') {
       const tx = this.playerPos.x + Math.sin(this.playerYaw) * Math.min(skill.range * 0.55, 7);
       const tz = this.playerPos.z + Math.cos(this.playerYaw) * Math.min(skill.range * 0.55, 7);
       const pos = new THREE.Vector3(tx, getTerrainHeight(this.region, tx, tz), tz);
-      this.vfx.spawnBeam(pos, skill.color, 0.65);
+      this.vfx.spawnLightningBolt(pos, skill.color);
+      this.vfx.spawnBurst(pos, skill.color, 18, 6.2);
+      this.triggerShake(0.18, 0.25);
       this.dealAreaDamage(tx, tz, skill.radius, dmg, true);
     } else if (skill.kind === 'meteor') {
       const tx = this.playerPos.x + Math.sin(this.playerYaw) * 5;
@@ -1194,6 +1197,7 @@ export class GameEngine {
         this.vfx.spawnFireNova(centerImpact, skill.radius, skill.color, true);
       } else {
         this.vfx.spawnShockwave(centerImpact, skill.radius, skill.color, 0.75);
+        this.vfx.spawnMagicCircle(centerImpact, skill.radius * 0.65, skill.color, 1.0, false);
       }
       this.dealAreaDamage(tx, tz, skill.radius, dmg, true);
       this.triggerShake(0.35, 0.55);
@@ -1205,6 +1209,17 @@ export class GameEngine {
       } else {
         this.vfx.spawnShockwave(this.playerPos, skill.radius, skill.color, skill.isUltimate ? 0.8 : 0.5);
         this.vfx.spawnBurst(this.playerPos, skill.color, skill.isUltimate ? 24 : 14, skill.isUltimate ? 8 : 5);
+        if (!skill.isUltimate) {
+          this.vfx.spawnMagicCircle(this.playerPos, skill.radius * 0.58, skill.color, 0.85, false);
+        }
+        if (skill.kind === 'frost_nova' || skill.isUltimate) {
+          this.vfx.spawnCrystalShards(
+            this.playerPos,
+            skill.color,
+            skill.isUltimate ? 14 : 9,
+            skill.radius * 0.65
+          );
+        }
         if (skill.isUltimate) {
           this.vfx.spawnBeam(this.playerPos, skill.color, 0.9);
           this.triggerShake(0.4, 0.6);

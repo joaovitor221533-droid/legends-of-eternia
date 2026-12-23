@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { RegionDef } from '../types/game';
-import { createAnimeWaterMaterial, createCobbleTexture, createGroundTexture } from './ProceduralTextures';
+import { createAnimeWaterMaterial, createCobbleTexture, createGroundTexture, createSurfaceBumpTexture } from './ProceduralTextures';
 
 function smoothstep(edge0: number, edge1: number, x: number): number {
   const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
@@ -137,11 +137,16 @@ export function createTerrainMesh(region: RegionDef, segments = 112): THREE.Grou
   const groundTex = createGroundTexture(region.biome);
   const rep = Math.round(totalSize / 12);
   groundTex.repeat.set(rep, rep);
+  const groundBump = createSurfaceBumpTexture().clone();
+  groundBump.needsUpdate = true;
+  groundBump.repeat.set(rep * 2, rep * 2);
   const mat = new THREE.MeshStandardMaterial({
     map: groundTex,
+    bumpMap: groundBump,
+    bumpScale: 0.14,
     vertexColors: true,
-    roughness: 0.9,
-    metalness: 0.02,
+    roughness: 0.88,
+    metalness: 0.03,
   });
 
   const terrain = new THREE.Mesh(geo, mat);
@@ -152,7 +157,16 @@ export function createTerrainMesh(region: RegionDef, segments = 112): THREE.Grou
   const cobbleTint = region.biome === 'citadel' ? '#8c93b5' : region.biome === 'snow' ? '#c9d9eb' : '#e0cfa8';
   const mortarTint = region.biome === 'citadel' ? '#565b78' : region.biome === 'snow' ? '#95adc7' : '#a89670';
   const cobbleTex = createCobbleTexture(cobbleTint, mortarTint);
-  const plazaMat = new THREE.MeshStandardMaterial({ map: cobbleTex, roughness: 0.85, metalness: 0.05 });
+  const cobbleBump = createSurfaceBumpTexture().clone();
+  cobbleBump.needsUpdate = true;
+  cobbleBump.repeat.set(6, 6);
+  const plazaMat = new THREE.MeshStandardMaterial({
+    map: cobbleTex,
+    bumpMap: cobbleBump,
+    bumpScale: 0.09,
+    roughness: 0.82,
+    metalness: 0.06,
+  });
 
   const plaza = new THREE.Mesh(new THREE.CircleGeometry(plazaR, 48), plazaMat);
   plaza.rotation.x = -Math.PI / 2;
