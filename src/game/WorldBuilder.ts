@@ -126,6 +126,82 @@ export function resolveObstacleColliders(
   return { x: px, z: pz };
 }
 
+/**
+ * Samples the 9-point rotated footprint of a structure (center, mid-edges, corners)
+ * against terrain height and water level (including GLSL wave crest margin).
+ * If any corner dips below safeWaterY, searches radially for the nearest dry firm spot
+ * and returns the exact ground elevation so the mesh base never clips into the water mesh
+ * or floats in mid-air.
+ */
+export function findFirmStructureSpot(
+  region: RegionDef,
+  x: number,
+  z: number,
+  halfW: number,
+  halfD: number,
+  rotY: number,
+  waterMargin = 0.28
+): { x: number; z: number; baseY: number; minY: number; maxY: number; relocated: boolean } {
+  const safeWaterY = region.waterLevel + waterMargin;
+  const cos = Math.cos(rotY);
+  const sin = Math.sin(rotY);
+  const sampleFootprint = (cx: number, cz: number) => {
+    let minY = Infinity;
+    let maxY = -Infinity;
+    for (const sx of [-1, 0, 1]) {
+      for (const sz of [-1, 0, 1]) {
+        const lx = sx * halfW;
+        const lz = sz * halfD;
+        const wx = cx + lx * cos + lz * sin;
+        const wz = cz - lx * sin + lz * cos;
+        const h = getTerrainHeight(region, wx, wz);
+        if (h < minY) minY = h;
+        if (h > maxY) maxY = h;
+      }
+    }
+    return { minY, maxY, centerY: getTerrainHeight(region, cx, cz) };
+  };
+
+  const initial = sampleFootprint(x, z);
+  if (initial.minY >= safeWaterY) {
+    return { x, z, baseY: initial.minY, minY: initial.minY, maxY: initial.maxY, relocated: false };
+  }
+
+  let bestX = x;
+  let bestZ = z;
+  let bestMinY = initial.minY;
+  let bestMaxY = initial.maxY;
+
+  for (let radius = 1.5; radius <= 24.0; radius += 1.5) {
+    for (let i = 0; i < 16; i++) {
+      const ang = (i / 16) * Math.PI * 2;
+      const cx = x + Math.cos(ang) * radius;
+      const cz = z + Math.sin(ang) * radius;
+      // Avoid sliding onto the main paved avenue during shoreline relocation
+      if (cz > -22 && cz < 44 && Math.abs(cx) < 5.5 + halfW * 0.5) continue;
+      const s = sampleFootprint(cx, cz);
+      if (s.minY >= safeWaterY) {
+        return { x: cx, z: cz, baseY: s.minY, minY: s.minY, maxY: s.maxY, relocated: true };
+      }
+      if (s.minY > bestMinY) {
+        bestMinY = s.minY;
+        bestMaxY = s.maxY;
+        bestX = cx;
+        bestZ = cz;
+      }
+    }
+  }
+
+  return {
+    x: bestX,
+    z: bestZ,
+    baseY: Math.max(bestMinY, safeWaterY),
+    minY: bestMinY,
+    maxY: bestMaxY,
+    relocated: bestX !== x || bestZ !== z,
+  };
+}
+
 export interface BuiltWorld {
   group: THREE.Group;
   npcs: BuiltNPC[];
@@ -376,42 +452,66 @@ export class WorldBuilder {
           emissive: opts.emissive,
           emissiveIntensity: opts.emissiveIntensity,
         });
-        const rawY = getTerrainHeight(region, x, z);
-        const isStructure = /watchtower|tower_|bell_tower|market_|house_|inn\.glb|blacksmith|mill\.glb|gazebo|well\.glb/.test(url);
-        const minDryY = isStructure && opts.yOffset === undefined ? region.waterLevel + 0.52 : -Infinity;
-        const y = Math.max(rawY, minDryY) + (opts.yOffset ?? 0);
         const rotY = opts.rotY ?? 0;
-        inst.root.position.set(x, y, z);
+        inst.root.position.set(0, 0, 0);
         inst.root.rotation.y = 0;
         inst.root.updateMatrixWorld(true);
+        const box = new THREE.Box3().setFromObject(inst.root);
+        const sz = new THREE.Vector3();
+        const ctr = new THREE.Vector3();
+        box.getSize(sz);
+        box.getCenter(ctr);
+        const localMinY = Number.isFinite(box.min.y) ? box.min.y : 0;
+
+        const isStructure = /watchtower|tower_|bell_tower|market_|house_|inn\.glb|blacksmith|mill\.glb|gazebo|well\.glb/.test(url);
+        let px = x;
+        let pz = z;
+        let baseY = getTerrainHeight(region, x, z);
+
+        if (isStructure && opts.yOffset === undefined) {
+          const halfW = Math.max(0.4, sz.x * 0.5);
+          const halfD = Math.max(0.4, sz.z * 0.5);
+          const spot = findFirmStructureSpot(region, x, z, halfW, halfD, rotY, 0.28);
+          px = spot.x;
+          pz = spot.z;
+          // Seat the exact bottom of the model flush on firm soil without dipping into water or floating
+          baseY = spot.baseY - localMinY;
+        } else {
+          baseY += opts.yOffset ?? 0;
+        }
+
+        inst.root.position.set(px, baseY, pz);
+        inst.root.updateMatrixWorld(true);
+
         if (opts.autoBox) {
-          const box = new THREE.Box3().setFromObject(inst.root);
-          const sz = new THREE.Vector3();
-          const ctr = new THREE.Vector3();
-          box.getSize(sz);
-          box.getCenter(ctr);
           const shrink = typeof opts.autoBox === 'number' ? opts.autoBox : 0.88;
           const hw = Math.max(0.35, sz.x * 0.5 * shrink);
           const hd = Math.max(0.35, sz.z * 0.5 * shrink);
-          const dxLocal = ctr.x - x;
-          const dzLocal = ctr.z - z;
+          const dxLocal = ctr.x;
+          const dzLocal = ctr.z;
           const cos = Math.cos(rotY);
           const sin = Math.sin(rotY);
           colliders.push({
-            x: x + dxLocal * cos + dzLocal * sin,
-            z: z - dxLocal * sin + dzLocal * cos,
+            x: px + dxLocal * cos + dzLocal * sin,
+            z: pz - dxLocal * sin + dzLocal * cos,
             r: Math.max(hw, hd),
             hw,
             hd,
             rotY,
           });
           const ao = makeContactAO(sz.x * 0.68, sz.z * 0.68, 0.7);
-          ao.position.set(dxLocal, 0.05, dzLocal);
+          ao.position.set(dxLocal, localMinY + 0.05, dzLocal);
           inst.root.add(ao);
         } else if (opts.colliderR && opts.colliderR > 0) {
-          colliders.push({ x, z, r: opts.colliderR });
+          colliders.push({ x: px, z: pz, r: opts.colliderR });
           const isTree = url.includes('tree_');
-          inst.root.add(makeContactAO(isTree ? opts.colliderR * 3.8 : opts.colliderR * 1.45, isTree ? opts.colliderR * 3.8 : opts.colliderR * 1.45, isTree ? 0.58 : 0.62));
+          const ao = makeContactAO(
+            isTree ? opts.colliderR * 3.8 : opts.colliderR * 1.45,
+            isTree ? opts.colliderR * 3.8 : opts.colliderR * 1.45,
+            isTree ? 0.58 : 0.62
+          );
+          ao.position.y = localMinY + 0.04;
+          inst.root.add(ao);
         }
         inst.root.rotation.y = rotY;
         group.add(inst.root);
