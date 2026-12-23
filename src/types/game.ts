@@ -327,4 +327,6 @@ export interface GameSnapshot {
   victory: boolean;
   isBlocking: boolean;
   isDodging: boolean;
+  inWater: boolean;
+  isSwimming: boolean;
 }

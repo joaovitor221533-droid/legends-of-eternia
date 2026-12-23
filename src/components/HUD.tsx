@@ -208,6 +208,13 @@ export function HUD({ snap, onOpenMenu, onInteract, onSkill, onPotionHp, onPotio
         </div>
       )}
 
+      {/* Water / Swimming State Indicator */}
+      {snap.inWater && (
+        <div className={`water-badge ${snap.isSwimming ? 'swimming' : ''}`}>
+          <span>{snap.isSwimming ? 'Nadando • 56%' : 'Água rasa • 70%'}</span>
+        </div>
+      )}
+
       {/* Context Interact Prompt */}
       {snap.interactPrompt && (
         <button id="btn-interact" className="interact-prompt" onClick={onInteract}>

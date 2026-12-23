@@ -240,6 +240,61 @@ export class VFXSystem {
     this.spawnBurst(pos, color, 16, 3.6);
   }
 
+  /** Crisp expanding concentric water ripples + optional droplet splash on entry */
+  public spawnWaterRipple(x: number, waterY: number, z: number, radius = 1.65, splash = false): void {
+    const mat = new THREE.MeshBasicMaterial({
+      color: 0xd9f8ff,
+      transparent: true,
+      opacity: splash ? 0.85 : 0.55,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const mesh = new THREE.Mesh(this.ringGeo, mat);
+    mesh.position.set(x, waterY + 0.09, z);
+    this.scene.add(mesh);
+
+    const dur = splash ? 0.68 : 0.75;
+    this.effects.push({
+      mesh,
+      life: dur,
+      maxLife: dur,
+      update: (t) => {
+        mesh.scale.setScalar(0.35 + t * radius);
+        mat.opacity = (1 - t) * (splash ? 0.82 : 0.5);
+      },
+    });
+
+    if (splash) {
+      for (let i = 0; i < 8; i++) {
+        const smat = new THREE.SpriteMaterial({
+          map: this.glowTex,
+          color: 0xcff7ff,
+          transparent: true,
+          opacity: 0.9,
+          depthWrite: false,
+        });
+        const sp = new THREE.Sprite(smat);
+        sp.position.set(x + (Math.random() - 0.5) * 0.6, waterY + 0.25, z + (Math.random() - 0.5) * 0.6);
+        const ang = Math.random() * Math.PI * 2;
+        const spd = 1.0 + Math.random() * 2.2;
+        const vel = new THREE.Vector3(Math.cos(ang) * spd, 2.2 + Math.random() * 2.4, Math.sin(ang) * spd);
+        const sz = 0.24 + Math.random() * 0.22;
+        sp.scale.setScalar(sz);
+        this.scene.add(sp);
+        this.effects.push({
+          mesh: sp,
+          life: 0.48,
+          maxLife: 0.48,
+          update: (t, dt) => {
+            vel.y -= 8.2 * dt;
+            sp.position.addScaledVector(vel, dt);
+            smat.opacity = (1 - t) * 0.9;
+          },
+        });
+      }
+    }
+  }
+
   private hdrColor(hex: number, mult = 2.6): THREE.Color {
     return new THREE.Color(hex).multiplyScalar(mult);
   }

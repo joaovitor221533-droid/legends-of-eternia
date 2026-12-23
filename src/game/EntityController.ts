@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 
-export type AnimKey = 'idle' | 'walk' | 'run' | 'jump' | 'dodge' | 'block' | 'attack1' | 'attack2' | 'heavy' | 'skill' | 'hit' | 'death';
+export type AnimKey = 'idle' | 'walk' | 'run' | 'jump' | 'dodge' | 'block' | 'attack1' | 'attack2' | 'heavy' | 'skill' | 'hit' | 'death' | 'swim';
 
 const CANDIDATES: Record<AnimKey, string[]> = {
   idle: ['Idle', 'Idle_Weapon', 'Idle_Combat', 'AnimalArmature|Idle', 'SnakeArmature|Snake_Idle', 'SpiderArmature|Spider_Idle', 'Unarmed_Idle'],
@@ -15,6 +15,7 @@ const CANDIDATES: Record<AnimKey, string[]> = {
   skill: ['Spellcast_Shoot', 'Spellcast_Raise', 'Spell1', 'Spell2', '2H_Melee_Attack_Spinning', 'DragonArmature|DragonArmature|Dragon_Attack2', 'Sword_Attack2', '1H_Melee_Attack_Chop'],
   hit: ['Hit_A', 'RecieveHit', 'RecieveHit_2', 'AnimalArmature|Idle_HitReact_Left', 'DragonArmature|DragonArmature|Dragon_Hit', 'BatArmature|BatArmature|Bat_Hit'],
   death: ['Death_A', 'Death', 'AnimalArmature|Death', 'SpiderArmature|Spider_Death'],
+  swim: ['Walking_A', 'Walk', 'Running_A', 'Idle'],
 };
 
 export class EntityController {

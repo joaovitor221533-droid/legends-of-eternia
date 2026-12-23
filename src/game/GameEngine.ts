@@ -129,6 +129,9 @@ export class GameEngine {
   private playerPos = new THREE.Vector3(0, 0, 10);
   private playerVelY = 0;
   private playerGrounded = true;
+  private inWater = false;
+  private isSwimming = false;
+  private rippleTimer = 0;
   private playerYaw = Math.PI;
   private camYaw = Math.PI;
   private camPitch = 0.34;
@@ -789,6 +792,9 @@ export class GameEngine {
     this.playerPos.set(x, y, z);
     this.playerVelY = 0;
     this.playerGrounded = true;
+    this.inWater = false;
+    this.isSwimming = false;
+    this.rippleTimer = 0;
     if (this.playerRoot) this.playerRoot.position.copy(this.playerPos);
   }
 
@@ -1014,15 +1020,22 @@ export class GameEngine {
 
   // ==================== COMBAT ACTIONS ====================
   public jump(): void {
-    if (this.mode !== 'playing' || !this.playerGrounded) return;
-    this.playerVelY = 9.2;
+    if (this.mode !== 'playing') return;
+    if (this.isSwimming) {
+      this.playerVelY = 4.6;
+      this.vfx.spawnWaterRipple(this.playerPos.x, this.region.waterLevel, this.playerPos.z, 2.0, true);
+      this.audio.sfxDodge();
+      return;
+    }
+    if (!this.playerGrounded) return;
+    this.playerVelY = this.inWater ? 7.6 : 9.2;
     this.playerGrounded = false;
     this.playerCtrl?.play('jump', 0.08, 0.45);
     this.audio.sfxDodge();
   }
 
   public dodge(): void {
-    if (this.mode !== 'playing' || this.dodgeTimer > 0) return;
+    if (this.mode !== 'playing' || this.dodgeTimer > 0 || this.isSwimming) return;
     this.dodgeTimer = 0.34;
     const forward = new THREE.Vector3(Math.sin(this.playerYaw), 0, Math.cos(this.playerYaw));
     this.dodgeDir.copy(forward);
@@ -1750,13 +1763,34 @@ export class GameEngine {
     if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) moveX -= 1;
     if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) moveX += 1;
 
+    // Water / lake entry detection & resistance
+    const rawGroundY = getTerrainHeight(this.region, this.playerPos.x, this.playerPos.z);
+    const isLavaBiome = this.region.biome === 'desert';
+    const waterDepth = this.region.waterLevel - rawGroundY;
+    const wasInWater = this.inWater;
+    const wasSwimming = this.isSwimming;
+    this.inWater = waterDepth > 0.08 && this.playerPos.y <= this.region.waterLevel + 0.35;
+    this.isSwimming = !isLavaBiome && waterDepth >= 0.72 && this.playerPos.y <= this.region.waterLevel + 0.18;
+
+    if (this.inWater && !wasInWater) {
+      this.vfx.spawnWaterRipple(this.playerPos.x, this.region.waterLevel, this.playerPos.z, 2.5, !isLavaBiome);
+      if (isLavaBiome) {
+        this.showToast('Cuidado! A lava reduz sua velocidade!');
+      }
+    } else if (this.isSwimming && !wasSwimming) {
+      this.vfx.spawnWaterRipple(this.playerPos.x, this.region.waterLevel, this.playerPos.z, 2.9, true);
+      this.dodgeTimer = 0;
+    }
+
+    const waterSpeedMult = this.isSwimming ? 0.56 : this.inWater ? (isLavaBiome ? 0.65 : 0.7) : 1.0;
     const mag = Math.hypot(moveX, moveZ);
-    const agiSpeed = 8.4 + this.getTotalStats().stats.agilidade * 0.14 + (this.buffTimer > 0 ? 1.8 : 0);
+    const agiSpeed = (8.4 + this.getTotalStats().stats.agilidade * 0.14 + (this.buffTimer > 0 ? 1.8 : 0)) * waterSpeedMult;
+    const isMoving = mag > 0.08 && !this.isBlocking;
 
     if (this.dodgeTimer > 0) {
       this.dodgeTimer -= dt;
       this.playerPos.addScaledVector(this.dodgeDir, agiSpeed * 1.95 * dt);
-    } else if (mag > 0.08 && !this.isBlocking) {
+    } else if (isMoving) {
       moveX /= Math.max(1, mag);
       moveZ /= Math.max(1, mag);
       const camFwdX = -Math.sin(this.camYaw);
@@ -1771,12 +1805,27 @@ export class GameEngine {
       let diff = targetYaw - this.playerYaw;
       while (diff > Math.PI) diff -= Math.PI * 2;
       while (diff < -Math.PI) diff += Math.PI * 2;
-      this.playerYaw += diff * Math.min(1, dt * 12);
-      if (this.playerGrounded) this.playerCtrl?.play('run', 0.12);
+      this.playerYaw += diff * Math.min(1, dt * (this.isSwimming ? 6.5 : 12));
+      if (this.isSwimming) {
+        this.playerCtrl?.play('swim', 0.18);
+      } else if (this.playerGrounded) {
+        this.playerCtrl?.play(this.inWater ? 'walk' : 'run', 0.12);
+      }
+    } else if (this.isSwimming) {
+      this.playerCtrl?.play('swim', 0.25);
     } else if (this.isBlocking) {
       this.playerCtrl?.play('block', 0.1);
     } else if (this.playerGrounded) {
       this.playerCtrl?.play('idle', 0.15);
+    }
+
+    // Periodic concentric ripples while moving through water/lake
+    if (this.inWater && !isLavaBiome) {
+      this.rippleTimer -= dt;
+      if (this.rippleTimer <= 0 && (isMoving || this.isSwimming)) {
+        this.rippleTimer = isMoving ? 0.36 : 0.95;
+        this.vfx.spawnWaterRipple(this.playerPos.x, this.region.waterLevel, this.playerPos.z, this.isSwimming ? 2.1 : 1.5, false);
+      }
     }
 
     // Obstacle circle + oriented-box collisions (blocks walking & dodging through buildings, walls, towers, stalls)
@@ -1799,16 +1848,30 @@ export class GameEngine {
 
     this.clampToWorld(this.playerPos);
 
-    // Gravity & Grounding
+    // Gravity, Grounding & Water Buoyancy
     const groundY = getTerrainHeight(this.region, this.playerPos.x, this.playerPos.z);
-    if (!this.playerGrounded || this.playerPos.y > groundY + 0.08) {
-      this.playerVelY -= 24 * dt;
-      this.playerPos.y += this.playerVelY * dt;
-    }
-    if (this.playerPos.y <= groundY) {
-      this.playerPos.y = groundY;
-      this.playerVelY = 0;
-      this.playerGrounded = true;
+    const swimSurfaceY = this.region.waterLevel - 0.85 + Math.sin(performance.now() * 0.004) * 0.05;
+    if (this.isSwimming) {
+      const targetY = Math.max(groundY, swimSurfaceY);
+      const dy = targetY - this.playerPos.y;
+      if (this.playerVelY > 0.2) {
+        this.playerVelY -= 14 * dt;
+        this.playerPos.y += this.playerVelY * dt;
+      } else {
+        this.playerVelY = 0;
+        this.playerPos.y += dy * Math.min(1, dt * 6.5);
+      }
+      this.playerGrounded = false;
+    } else {
+      if (!this.playerGrounded || this.playerPos.y > groundY + 0.08) {
+        this.playerVelY -= (this.inWater ? 16 : 24) * dt;
+        this.playerPos.y += this.playerVelY * dt;
+      }
+      if (this.playerPos.y <= groundY) {
+        this.playerPos.y = groundY;
+        this.playerVelY = 0;
+        this.playerGrounded = true;
+      }
     }
 
     if (this.playerRoot) {
@@ -1820,7 +1883,9 @@ export class GameEngine {
       this.playerAO.position.y = -airH + 0.03;
       const aoScale = Math.max(0.32, 0.68 - airH * 0.08);
       this.playerAO.scale.set(aoScale, 1, aoScale);
-      (this.playerAO.material as THREE.MeshBasicMaterial).opacity = Math.max(0.18, 0.62 - airH * 0.14);
+      (this.playerAO.material as THREE.MeshBasicMaterial).opacity = this.isSwimming
+        ? 0.08
+        : Math.max(0.18, 0.62 - airH * 0.14);
     }
     if (this.playerAura) {
       this.playerAura.rotation.z += dt * (this.buffTimer > 0 ? 4.0 : 1.1);
@@ -2283,6 +2348,8 @@ export class GameEngine {
       victory: this.victory,
       isBlocking: this.isBlocking,
       isDodging: this.dodgeTimer > 0,
+      inWater: this.inWater,
+      isSwimming: this.isSwimming,
     });
   }
 

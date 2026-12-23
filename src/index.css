@@ -843,6 +843,30 @@ body,
   text-shadow: 0 2px 8px rgba(0, 0, 0, 0.9);
 }
 
+.water-badge {
+  position: absolute;
+  left: 50%;
+  bottom: calc(168px + var(--safe-bottom));
+  transform: translateX(-50%);
+  padding: 5px 14px;
+  border-radius: 999px;
+  background: rgba(14, 58, 92, 0.72);
+  border: 1px solid rgba(110, 224, 255, 0.58);
+  color: #d9f8ff;
+  font-size: 0.74rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  box-shadow: 0 4px 16px rgba(10, 48, 84, 0.45);
+  pointer-events: none;
+}
+.water-badge.swimming {
+  background: rgba(10, 82, 128, 0.82);
+  border-color: rgba(140, 240, 255, 0.82);
+}
+
 /* Context Interact Prompt */
 .interact-prompt {
   position: absolute;

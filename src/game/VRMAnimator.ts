@@ -337,6 +337,22 @@ export class VRMController {
     } else if (this.anim === 'hit') {
       this.setBone('spine', 0.24, 0.12, 0, 0.4);
       this.setBone('head', 0.16, -0.12, 0, 0.4);
+    } else if (this.anim === 'swim') {
+      // Rhythmic anime swimming stroke (forward lean, sweeping arms, fluttering legs)
+      const stroke = Math.sin(t * 4.4);
+      const kick = Math.sin(t * 8.2);
+      this.setBone('hips', -0.42, stroke * 0.14, 0, 0.2);
+      this.setBone('spine', -0.22, -stroke * 0.1, 0, 0.2);
+      this.setBone('chest', -0.1, -stroke * 0.08, 0, 0.2);
+      this.setBone('head', 0.45, 0, 0, 0.2);
+      this.setBone('rightUpperArm', 0.4 + stroke * 0.55, 0.42, -0.78 - stroke * 0.28, 0.24);
+      this.setBone('rightLowerArm', 0, 0.55 + Math.max(0, -stroke) * 0.4, 0, 0.22);
+      this.setBone('leftUpperArm', 0.4 - stroke * 0.55, -0.42, 0.78 - stroke * 0.28, 0.24);
+      this.setBone('leftLowerArm', 0, -0.55 - Math.max(0, stroke) * 0.4, 0, 0.22);
+      this.setBone('leftUpperLeg', 0.22 + kick * 0.3, 0, -0.05, 0.28);
+      this.setBone('rightUpperLeg', 0.22 - kick * 0.3, 0, 0.05, 0.28);
+      this.setBone('leftLowerLeg', -0.28 - Math.max(0, kick) * 0.32, 0, 0, 0.26);
+      this.setBone('rightLowerLeg', -0.28 - Math.max(0, -kick) * 0.32, 0, 0, 0.26);
     } else if (this.anim === 'death') {
       this.setBone('spine', 0.95, 0, 0, 0.14);
       this.setBone('rightUpperArm', 0.1, 0, -1.1, 0.14);
