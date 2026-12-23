@@ -228,89 +228,119 @@ export class VRMController {
       hips.position.y += (targetHipY - hips.position.y) * Math.min(1, dt * 10);
     }
 
-    // Normalized VRM bone space (+Z forward, +Y up, +X left side):
-    // Left arm (+X) lowers with negative Z; Right arm (-X) lowers with positive Z.
-    // Legs (-Y) swing forward with negative X; knees bend backward with positive X.
+    // Verified VRM 0.x bone space (all 8 project VRM files have rightArm=+X, leftArm=-X, nose=-Z, identity rest rotations):
+    //   * rightUpperArm: rz < 0 lowers arm to torso; leftUpperArm: rz > 0 lowers arm to torso.
+    //   * rightLowerArm: ry > 0 bends elbow forward (+Z world); leftLowerArm: ry < 0 bends elbow forward.
+    //   * Legs (-Y): rx > 0 swings leg forward (+Z world); knee rx < 0 bends backward.
+    //   * Spine (+Y): rx < 0 leans torso forward; Right fingers (+X): rz < 0 curls downward into palm.
     if (this.anim === 'idle') {
       const b = Math.sin(t * 2.1);
-      this.setBone('hips', 0, b * 0.025, 0, 0.16);
-      this.setBone('spine', 0.02 + b * 0.015, 0, 0, 0.16);
-      this.setBone('chest', b * 0.015, 0, 0, 0.16);
+      this.setBone('hips', 0, b * 0.025, 0, 0.18);
+      this.setBone('spine', -0.04 + b * 0.015, 0, 0, 0.18);
+      this.setBone('chest', b * 0.015, 0, 0, 0.18);
       this.setBone('neck', 0, Math.sin(t * 0.8) * 0.05, 0, 0.12);
-      this.setBone('head', -0.02 + b * 0.012, Math.sin(t * 0.7) * 0.07, 0, 0.12);
-      this.setBone('leftUpperArm', 0.05, 0.05, -1.24 - b * 0.03, 0.18);
-      this.setBone('rightUpperArm', 0.05, -0.05, 1.24 + b * 0.03, 0.18);
-      this.setBone('leftLowerArm', -0.08, -0.18, 0, 0.18);
-      this.setBone('rightLowerArm', -0.08, 0.18, 0, 0.18);
-      this.setBone('leftUpperLeg', 0, 0, 0.02, 0.18);
-      this.setBone('rightUpperLeg', 0, 0, -0.02, 0.18);
-      this.setBone('leftLowerLeg', 0.04, 0, 0, 0.18);
-      this.setBone('rightLowerLeg', 0.04, 0, 0, 0.18);
+      this.setBone('head', 0.02 + b * 0.012, Math.sin(t * 0.7) * 0.07, 0, 0.12);
+
+      if (this.hasWeapon) {
+        // Heroic torso-level guard stance (hands at y ≈ 1.07–1.11m, blade diagonal forward)
+        this.setBone('rightUpperArm', 0.06, 0.22, -1.16 - b * 0.02, 0.22);
+        this.setBone('rightLowerArm', 0, 0.72, -0.08, 0.22);
+        this.setBone('leftUpperArm', 0.05, -0.15, 1.18 + b * 0.02, 0.22);
+        this.setBone('leftLowerArm', 0, -0.42, 0.06, 0.22);
+      } else {
+        // Relaxed anime idle stance (hands at hip/waist height)
+        this.setBone('rightUpperArm', 0.04, 0.08, -1.24 - b * 0.025, 0.2);
+        this.setBone('rightLowerArm', 0, 0.22, 0, 0.2);
+        this.setBone('leftUpperArm', 0.04, -0.08, 1.24 + b * 0.025, 0.2);
+        this.setBone('leftLowerArm', 0, -0.22, 0, 0.2);
+      }
+      this.setBone('leftUpperLeg', 0, 0, -0.02, 0.18);
+      this.setBone('rightUpperLeg', 0, 0, 0.02, 0.18);
+      this.setBone('leftLowerLeg', -0.04, 0, 0, 0.18);
+      this.setBone('rightLowerLeg', -0.04, 0, 0, 0.18);
     } else if (this.anim === 'walk' || this.anim === 'run') {
       const isRun = this.anim === 'run';
       const f = isRun ? 11.2 : 6.5;
-      const amp = isRun ? 0.68 : 0.4;
+      const amp = isRun ? 0.62 : 0.36;
       const s = Math.sin(t * f);
-      this.setBone('hips', isRun ? 0.12 : 0.03, s * 0.08, s * 0.03, 0.28);
-      this.setBone('spine', isRun ? 0.14 : 0.05, -s * 0.06, 0, 0.25);
-      this.setBone('chest', 0.05, -s * 0.04, 0, 0.25);
-      this.setBone('head', isRun ? -0.14 : -0.05, 0, 0, 0.22);
+      this.setBone('hips', isRun ? -0.1 : -0.03, s * 0.08, s * 0.03, 0.28);
+      this.setBone('spine', isRun ? -0.14 : -0.05, -s * 0.06, 0, 0.25);
+      this.setBone('chest', -0.05, -s * 0.04, 0, 0.25);
+      this.setBone('head', isRun ? 0.12 : 0.04, 0, 0, 0.22);
 
-      this.setBone('leftUpperLeg', -s * amp, 0, 0, 0.35);
-      this.setBone('rightUpperLeg', s * amp, 0, 0, 0.35);
-      this.setBone('leftLowerLeg', Math.max(0.05, s * 0.72 + 0.15), 0, 0, 0.32);
-      this.setBone('rightLowerLeg', Math.max(0.05, -s * 0.72 + 0.15), 0, 0, 0.32);
+      // Legs swing forward (+X) and knees bend back (-X)
+      this.setBone('leftUpperLeg', s * amp, 0, 0, 0.35);
+      this.setBone('rightUpperLeg', -s * amp, 0, 0, 0.35);
+      this.setBone('leftLowerLeg', Math.min(-0.04, -Math.max(0, -s) * 0.72 - 0.06), 0, 0, 0.32);
+      this.setBone('rightLowerLeg', Math.min(-0.04, -Math.max(0, s) * 0.72 - 0.06), 0, 0, 0.32);
 
-      this.setBone('leftUpperArm', s * (amp * 0.8), 0, -1.16, 0.32);
-      this.setBone('rightUpperArm', -s * (amp * 0.72), 0, 1.14, 0.32);
-      this.setBone('leftLowerArm', isRun ? -0.58 : -0.28, -0.12, 0, 0.28);
-      this.setBone('rightLowerArm', isRun ? -0.52 : -0.25, 0.12, 0, 0.28);
+      // Arms held comfortably at torso height while running
+      if (this.hasWeapon) {
+        this.setBone('rightUpperArm', 0.08 - s * 0.16, 0.28, -1.16, 0.3);
+        this.setBone('rightLowerArm', 0, 0.76, 0, 0.3);
+      } else {
+        this.setBone('rightUpperArm', 0.06 - s * (amp * 0.65), 0.1, -1.2, 0.3);
+        this.setBone('rightLowerArm', 0, isRun ? 0.62 : 0.32, 0, 0.28);
+      }
+      this.setBone('leftUpperArm', 0.06 + s * (amp * 0.72), -0.14, 1.18, 0.32);
+      this.setBone('leftLowerArm', 0, isRun ? -0.68 : -0.35, 0, 0.28);
     } else if (this.anim === 'jump') {
-      this.setBone('spine', 0.1, 0, 0, 0.24);
-      this.setBone('leftUpperArm', -0.25, 0, -0.78, 0.24);
-      this.setBone('rightUpperArm', -0.25, 0, 0.78, 0.24);
-      this.setBone('leftUpperLeg', -0.55, 0, 0, 0.24);
-      this.setBone('rightUpperLeg', -0.25, 0, 0, 0.24);
-      this.setBone('leftLowerLeg', 0.82, 0, 0, 0.24);
-      this.setBone('rightLowerLeg', 0.42, 0, 0, 0.24);
+      this.setBone('spine', -0.08, 0, 0, 0.24);
+      this.setBone('rightUpperArm', 0.15, 0.2, -0.92, 0.24);
+      this.setBone('rightLowerArm', 0, 0.6, 0, 0.24);
+      this.setBone('leftUpperArm', 0.12, -0.18, 0.92, 0.24);
+      this.setBone('leftLowerArm', 0, -0.5, 0, 0.24);
+      this.setBone('leftUpperLeg', 0.55, 0, 0, 0.24);
+      this.setBone('rightUpperLeg', 0.25, 0, 0, 0.24);
+      this.setBone('leftLowerLeg', -0.82, 0, 0, 0.24);
+      this.setBone('rightLowerLeg', -0.42, 0, 0, 0.24);
     } else if (this.anim === 'dodge') {
-      this.setBone('spine', 0.52, 0, 0, 0.35);
-      this.setBone('leftUpperArm', 0.45, 0, -0.95, 0.35);
-      this.setBone('rightUpperArm', 0.45, 0, 0.95, 0.35);
-      this.setBone('leftUpperLeg', -0.58, 0, 0, 0.35);
-      this.setBone('rightUpperLeg', 0.38, 0, 0, 0.35);
+      this.setBone('spine', -0.45, 0, 0, 0.35);
+      this.setBone('rightUpperArm', -0.25, -0.15, -1.05, 0.35);
+      this.setBone('rightLowerArm', 0, 0.5, 0, 0.35);
+      this.setBone('leftUpperArm', -0.25, 0.15, 1.05, 0.35);
+      this.setBone('leftLowerArm', 0, -0.4, 0, 0.35);
+      this.setBone('leftUpperLeg', 0.55, 0, 0, 0.35);
+      this.setBone('rightUpperLeg', -0.35, 0, 0, 0.35);
     } else if (this.anim === 'block') {
-      this.setBone('spine', -0.05, -0.22, 0, 0.28);
-      this.setBone('leftUpperArm', -0.92, -0.35, -0.52, 0.32);
-      this.setBone('leftLowerArm', -0.25, -0.95, 0, 0.32);
-      this.setBone('rightUpperArm', -0.65, 0.25, 0.82, 0.32);
-      this.setBone('leftUpperLeg', -0.22, 0, 0.08, 0.25);
-      this.setBone('rightUpperLeg', 0.22, 0, -0.08, 0.25);
+      // Defensive parry guard across the chest (hands at y ≈ 1.18–1.22m)
+      this.setBone('spine', -0.06, 0.18, 0, 0.28);
+      this.setBone('rightUpperArm', 0, 0.75, -0.92, 0.32);
+      this.setBone('rightLowerArm', 0, 1.25, 0, 0.32);
+      this.setBone('leftUpperArm', 0, -0.62, 1.0, 0.32);
+      this.setBone('leftLowerArm', 0, -1.05, 0, 0.32);
+      this.setBone('leftUpperLeg', 0.22, 0, -0.08, 0.25);
+      this.setBone('rightUpperLeg', -0.22, 0, 0.08, 0.25);
     } else if (this.anim === 'attack1' || this.anim === 'attack2' || this.anim === 'heavy') {
+      // Horizontal/diagonal torso-level anime sword slashes (never raised above head!)
       const p = Math.min(1, t / (this.anim === 'heavy' ? 0.5 : 0.3));
       const swing = Math.sin(p * Math.PI);
       const dir = this.anim === 'attack2' ? -1 : 1;
-      this.setBone('spine', 0.2 * swing, dir * (-0.5 + p * 1.15), 0, 0.42);
-      this.setBone('chest', 0.14 * swing, dir * (-0.35 + p * 0.85), 0, 0.42);
-      this.setBone('rightUpperArm', -0.88 * swing - 0.12, dir * (-0.85 + p * 1.9), 0.42, 0.45);
-      this.setBone('rightLowerArm', -0.25, 0.3, 0, 0.4);
-      this.setBone('leftUpperArm', -0.25, -0.15, -1.02, 0.35);
-      this.setBone('leftUpperLeg', -0.32 * swing, 0, 0, 0.35);
-      this.setBone('rightUpperLeg', 0.32 * swing, 0, 0, 0.35);
+      this.setBone('spine', -0.14 * swing, dir * (0.48 - p * 1.15), 0, 0.42);
+      this.setBone('chest', -0.1 * swing, dir * (0.32 - p * 0.85), 0, 0.42);
+      this.setBone('rightUpperArm', 0.15 * swing, dir * (-0.35 + p * 1.45), -0.92 - 0.18 * (1 - swing), 0.45);
+      this.setBone('rightLowerArm', 0, 0.65 + 0.35 * swing, 0, 0.42);
+      this.setBone('leftUpperArm', 0.1, -0.25, 1.12, 0.35);
+      this.setBone('leftLowerArm', 0, -0.55, 0, 0.35);
+      this.setBone('leftUpperLeg', 0.3 * swing, 0, 0, 0.35);
+      this.setBone('rightUpperLeg', -0.3 * swing, 0, 0, 0.35);
     } else if (this.anim === 'skill') {
+      // Heroic forward chest-level casting pose
       const p = Math.min(1, t / 0.5);
       const s = Math.sin(p * Math.PI);
-      this.setBone('spine', -0.14 * s, 0, 0, 0.3);
-      this.setBone('head', -0.14 * s, 0, 0, 0.3);
-      this.setBone('leftUpperArm', -1.05 * s, -0.15, -0.45, 0.32);
-      this.setBone('rightUpperArm', -1.05 * s, 0.15, 0.45, 0.32);
+      this.setBone('spine', -0.12 * s, 0, 0, 0.3);
+      this.setBone('head', 0.06 * s, 0, 0, 0.3);
+      this.setBone('rightUpperArm', 0.1, 0.62 * s, -0.96, 0.32);
+      this.setBone('rightLowerArm', 0, 0.85 * s + 0.25, 0, 0.32);
+      this.setBone('leftUpperArm', 0.1, -0.62 * s, 0.96, 0.32);
+      this.setBone('leftLowerArm', 0, -0.85 * s - 0.25, 0, 0.32);
     } else if (this.anim === 'hit') {
-      this.setBone('spine', -0.26, 0.14, 0, 0.4);
-      this.setBone('head', -0.2, -0.14, 0, 0.4);
+      this.setBone('spine', 0.24, 0.12, 0, 0.4);
+      this.setBone('head', 0.16, -0.12, 0, 0.4);
     } else if (this.anim === 'death') {
-      this.setBone('spine', -1.05, 0, 0, 0.14);
-      this.setBone('leftUpperArm', -0.15, 0, -0.5, 0.14);
-      this.setBone('rightUpperArm', -0.15, 0, 0.5, 0.14);
+      this.setBone('spine', 0.95, 0, 0, 0.14);
+      this.setBone('rightUpperArm', 0.1, 0, -1.1, 0.14);
+      this.setBone('leftUpperArm', 0.1, 0, 1.1, 0.14);
     }
 
     // Subtle expressive anime blinking
@@ -336,9 +366,9 @@ export class VRMController {
       this.catalyst.rotation.y += dt * 1.9;
     }
 
-    // Keep right-hand fingers curled firmly around the weapon hilt
+    // Curl right-hand fingers downward (-Z in VRM 0.x +X finger space) firmly around the grip
     if (this.hasWeapon) {
-      const curl = this.weaponFingerCurl;
+      const curl = -this.weaponFingerCurl;
       this.setBone('rightIndexProximal', 0, 0, curl, 0.5);
       this.setBone('rightIndexIntermediate', 0, 0, curl * 0.85, 0.5);
       this.setBone('rightMiddleProximal', 0, 0, curl, 0.5);
@@ -346,7 +376,7 @@ export class VRMController {
       this.setBone('rightRingProximal', 0, 0, curl, 0.5);
       this.setBone('rightRingIntermediate', 0, 0, curl * 0.85, 0.5);
       this.setBone('rightLittleProximal', 0, 0, curl, 0.5);
-      this.setBone('rightThumbProximal', 0.35, -0.5, 0.35, 0.5);
+      this.setBone('rightThumbProximal', -0.25, 0.45, -0.35, 0.5);
     }
 
     // Physics update (swaying 3D hair, sleeves, ribbons, skirts!)
