@@ -727,6 +727,8 @@ export class WorldBuilder {
           targetHeight: 1.9,
           tint: def.tint ?? 0xffffff,
           useToon: true,
+          castShadow: true,
+          receiveShadow: true,
         });
         const y = getTerrainHeight(region, def.x, def.z);
         inst.root.position.set(def.x, y, def.z);
@@ -734,9 +736,10 @@ export class WorldBuilder {
         inst.root.add(makeContactAO(0.95, 0.95, 0.62));
         group.add(inst.root);
 
+        const markerColor = def.questIds?.length ? 0xffd45c : def.shopId ? 0x5ee6a0 : 0x62d4ff;
         const marker = new THREE.Mesh(
           new THREE.OctahedronGeometry(0.28, 0),
-          new THREE.MeshBasicMaterial({ color: def.questIds?.length ? 0xffd45c : 0x62d4ff })
+          new THREE.MeshBasicMaterial({ color: markerColor })
         );
         marker.position.set(0, 2.55, 0);
         inst.root.add(marker);

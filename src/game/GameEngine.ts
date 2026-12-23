@@ -1442,6 +1442,14 @@ export class GameEngine {
         }
       }
 
+      // Face NPC and player toward each other for natural conversations
+      const dxNpc = this.playerPos.x - npc.def.x;
+      const dzNpc = this.playerPos.z - npc.def.z;
+      if (Math.hypot(dxNpc, dzNpc) > 0.1) {
+        npc.root.rotation.y = Math.atan2(dxNpc, dzNpc);
+        this.playerYaw = Math.atan2(-dxNpc, -dzNpc);
+      }
+
       this.mode = 'dialogue';
       this.dialogue = {
         lines: startedLines || npc.def.dialogue,
