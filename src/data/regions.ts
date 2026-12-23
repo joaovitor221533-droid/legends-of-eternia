@@ -79,7 +79,7 @@ export const REGIONS: Record<RegionId, RegionDef> = {
       { id: 'c_aeth_1', x: -46, z: -12, gold: 45, itemId: 'pot_hp' },
       { id: 'c_aeth_2', x: 48, z: -16, gold: 65, itemId: 'wpn_iron' },
       { id: 'c_aeth_3', x: -68, z: -42, gold: 90, itemId: 'arm_leather', isSecret: true },
-      { id: 'c_aeth_4', x: 64, z: 58, gold: 110, itemId: 'acc_charm', isSecret: true, isGold: true },
+      { id: 'c_aeth_4', x: 78, z: 48, gold: 110, itemId: 'acc_charm', isSecret: true, isGold: true },
     ],
     portals: [
       { x: 82, z: -20, target: 'solaria', label: 'Bosque de Solária' },

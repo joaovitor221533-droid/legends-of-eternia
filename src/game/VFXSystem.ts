@@ -35,6 +35,7 @@ export class VFXSystem {
   private innerSlashGeo = new THREE.TorusGeometry(1.75, 0.08, 6, 28, Math.PI * 1.15);
   private ribbonGeo = new THREE.CylinderGeometry(2.6, 2.8, 0.55, 28, 1, true, 0, Math.PI * 1.7);
   private beamGeo = new THREE.CylinderGeometry(0.55, 1.35, 18, 16, 1, true);
+  private coreGeo = new THREE.SphereGeometry(0.65, 14, 14);
 
   private glowTex: THREE.CanvasTexture;
   private sparkleTex: THREE.CanvasTexture;
@@ -237,6 +238,223 @@ export class VFXSystem {
     this.spawnShockwave(pos, 4.2, color, 0.78);
     this.spawnElementalRibbon(pos, color, 0x7ad7f0, 0.95);
     this.spawnBurst(pos, color, 16, 3.6);
+  }
+
+  private hdrColor(hex: number, mult = 2.6): THREE.Color {
+    return new THREE.Color(hex).multiplyScalar(mult);
+  }
+
+  /** Rising HDR fiery embers tuned above bloom threshold (1.05) for selective fire glow */
+  public spawnFireEmbers(pos: THREE.Vector3, color = 0xff5a26, count = 16, spread = 4.5): void {
+    for (let i = 0; i < count; i++) {
+      const hot = i % 3 === 0 ? 0xffd26b : color;
+      const mat = new THREE.SpriteMaterial({
+        map: i % 2 === 0 ? this.sparkleTex : this.glowTex,
+        color: this.hdrColor(hot, i % 3 === 0 ? 3.2 : 2.3),
+        transparent: true,
+        opacity: 1,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        toneMapped: false,
+      });
+      const sp = new THREE.Sprite(mat);
+      sp.position.copy(pos).add(new THREE.Vector3((Math.random() - 0.5) * 1.4, 0.6 + Math.random() * 0.9, (Math.random() - 0.5) * 1.4));
+      const ang = Math.random() * Math.PI * 2;
+      const spd = 1.6 + Math.random() * spread;
+      const vel = new THREE.Vector3(Math.cos(ang) * spd, 3.2 + Math.random() * 5.2, Math.sin(ang) * spd);
+      const sz = 0.55 + Math.random() * 0.55;
+      sp.scale.setScalar(sz);
+      this.scene.add(sp);
+
+      this.effects.push({
+        mesh: sp,
+        life: 0.55 + Math.random() * 0.3,
+        maxLife: 0.85,
+        update: (t, dt) => {
+          vel.x *= 0.96;
+          vel.z *= 0.96;
+          vel.y -= 2.8 * dt;
+          sp.position.addScaledVector(vel, dt);
+          sp.scale.setScalar(Math.max(0.06, sz * (1 - t * 0.72)));
+          mat.opacity = 1 - t * t;
+        },
+      });
+    }
+  }
+
+  /** Transient HDR fiery core flash + dynamic orange point light */
+  private spawnFireFlash(pos: THREE.Vector3, color = 0xff4d1f, radius = 2.6, duration = 0.55): void {
+    const group = new THREE.Group();
+    const coreMat = new THREE.MeshBasicMaterial({
+      color: this.hdrColor(0xffc966, 3.0),
+      transparent: true,
+      opacity: 0.95,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      toneMapped: false,
+    });
+    const shellMat = new THREE.MeshBasicMaterial({
+      color: this.hdrColor(color, 2.4),
+      transparent: true,
+      opacity: 0.78,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      toneMapped: false,
+    });
+    const core = new THREE.Mesh(this.coreGeo, coreMat);
+    const shell = new THREE.Mesh(this.coreGeo, shellMat);
+    shell.scale.setScalar(1.55);
+    group.add(core, shell);
+    group.position.set(pos.x, pos.y + 1.15, pos.z);
+
+    const flashLight = new THREE.PointLight(color, 6.5, radius * 4.2, 1.8);
+    flashLight.position.set(0, 0.4, 0);
+    group.add(flashLight);
+    this.scene.add(group);
+
+    this.effects.push({
+      mesh: group,
+      life: duration,
+      maxLife: duration,
+      update: (t) => {
+        const s = 0.55 + Math.sin(t * Math.PI * 0.7) * (radius * 0.75);
+        group.scale.setScalar(s);
+        coreMat.opacity = Math.max(0, (1 - t * 1.15) * 0.95);
+        shellMat.opacity = Math.max(0, (1 - t) * 0.78);
+        flashLight.intensity = Math.max(0, (1 - t) * 7.2);
+      },
+    });
+  }
+
+  /** Blazing HDR flame slash wave that triggers selective UnrealBloomPass glow */
+  public spawnFireSlash(pos: THREE.Vector3, yaw: number, color = 0xff5a26, scale = 1.65): void {
+    const group = new THREE.Group();
+    const outerMat = new THREE.MeshBasicMaterial({
+      color: this.hdrColor(color, 2.6),
+      transparent: true,
+      opacity: 0.95,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      toneMapped: false,
+    });
+    const innerMat = new THREE.MeshBasicMaterial({
+      color: this.hdrColor(0xffe08a, 3.1),
+      transparent: true,
+      opacity: 0.98,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      toneMapped: false,
+    });
+    group.add(new THREE.Mesh(this.slashGeo, outerMat));
+    group.add(new THREE.Mesh(this.innerSlashGeo, innerMat));
+    const light = new THREE.PointLight(color, 5.0, 14, 1.8);
+    group.add(light);
+    group.position.set(pos.x, pos.y + 1.2, pos.z);
+    group.rotation.set(Math.PI / 2, yaw + Math.PI * 0.2, (Math.random() - 0.5) * 0.45);
+    group.scale.setScalar(scale);
+    this.scene.add(group);
+
+    this.effects.push({
+      mesh: group,
+      life: 0.36,
+      maxLife: 0.36,
+      update: (t) => {
+        outerMat.opacity = (1 - t) * 0.95;
+        innerMat.opacity = Math.max(0, 1 - t * 1.2);
+        light.intensity = (1 - t) * 5.2;
+        group.scale.setScalar(scale * (0.9 + t * 0.72));
+        group.rotation.y = yaw + t * 2.1;
+      },
+    });
+    this.spawnFireEmbers(pos, color, 14, 5.2);
+  }
+
+  /** Explosive HDR fire nova for Pyromancer/Kael AoE, dash impact, and fire ultimates */
+  public spawnFireNova(pos: THREE.Vector3, radius: number, color = 0xff451f, isUltimate = false): void {
+    const dur = isUltimate ? 0.92 : 0.62;
+    const makeRing = (mul: number, col: number, hdr: number) => {
+      const mat = new THREE.MeshBasicMaterial({
+        color: this.hdrColor(col, hdr),
+        transparent: true,
+        opacity: 0.95,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        toneMapped: false,
+      });
+      const mesh = new THREE.Mesh(this.ringGeo, mat);
+      mesh.position.set(pos.x, pos.y + 0.22, pos.z);
+      this.scene.add(mesh);
+      this.effects.push({
+        mesh,
+        life: dur,
+        maxLife: dur,
+        update: (t) => {
+          mesh.scale.setScalar(0.45 + t * radius * mul);
+          mat.opacity = (1 - t) * 0.92;
+        },
+      });
+    };
+    makeRing(1.05, color, 2.5);
+    makeRing(0.76, 0xffd26b, 3.1);
+    this.spawnFireFlash(pos, color, isUltimate ? 4.4 : 2.8, dur * 0.85);
+    this.spawnFireEmbers(pos, color, isUltimate ? 28 : 16, isUltimate ? 8.0 : 5.2);
+    if (isUltimate) {
+      const mat = new THREE.MeshBasicMaterial({
+        color: this.hdrColor(color, 2.6),
+        transparent: true,
+        opacity: 0.88,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        toneMapped: false,
+      });
+      const beam = new THREE.Mesh(this.beamGeo, mat);
+      beam.position.set(pos.x, pos.y + 9, pos.z);
+      this.scene.add(beam);
+      this.effects.push({
+        mesh: beam,
+        life: dur,
+        maxLife: dur,
+        update: (t) => {
+          beam.scale.set(1.5 - t * 0.95, 1, 1.5 - t * 0.95);
+          mat.opacity = (1 - t) * 0.9;
+        },
+      });
+    }
+  }
+
+  /** Falling blazing meteor sphere with HDR bloom impact burst */
+  public spawnFireMeteor(pos: THREE.Vector3, color = 0xff3b1a, radius = 3.2): void {
+    const start = pos.clone().add(new THREE.Vector3((Math.random() - 0.5) * 4, 18, (Math.random() - 0.5) * 4));
+    const mat = new THREE.MeshBasicMaterial({
+      color: this.hdrColor(color, 3.0),
+      transparent: true,
+      opacity: 0.98,
+      toneMapped: false,
+    });
+    const core = new THREE.Mesh(this.coreGeo, mat);
+    core.scale.setScalar(1.35);
+    const light = new THREE.PointLight(color, 6.0, 18, 1.8);
+    core.add(light);
+    core.position.copy(start);
+    this.scene.add(core);
+
+    let detonated = false;
+    this.effects.push({
+      mesh: core,
+      life: 0.42,
+      maxLife: 0.42,
+      update: (t) => {
+        core.position.lerpVectors(start, pos, t * t);
+        if (t > 0.9 && !detonated) {
+          detonated = true;
+          this.spawnFireNova(pos, radius, color, false);
+        }
+      },
+    });
   }
 
   public update(dt: number): void {

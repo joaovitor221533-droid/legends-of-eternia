@@ -267,3 +267,28 @@ export function createAnimeWaterMaterial(colorHex: number, isLava = false): THRE
     `,
   });
 }
+
+let cachedContactAOTex: THREE.CanvasTexture | null = null;
+
+/** Soft cool-tinted radial ambient occlusion decal texture used under buildings, trees, props, and characters. */
+export function createContactAOTexture(): THREE.CanvasTexture {
+  if (cachedContactAOTex) return cachedContactAOTex;
+  const size = 128;
+  const cv = document.createElement('canvas');
+  cv.width = size;
+  cv.height = size;
+  const ctx = cv.getContext('2d')!;
+  const half = size * 0.5;
+  const grad = ctx.createRadialGradient(half, half, 4, half, half, half);
+  grad.addColorStop(0.0, 'rgba(18, 28, 46, 0.52)');
+  grad.addColorStop(0.45, 'rgba(22, 34, 54, 0.28)');
+  grad.addColorStop(0.78, 'rgba(24, 38, 60, 0.08)');
+  grad.addColorStop(1.0, 'rgba(24, 38, 60, 0.0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, size, size);
+  const tex = new THREE.CanvasTexture(cv);
+  tex.needsUpdate = true;
+  cachedContactAOTex = tex;
+  return tex;
+}
+

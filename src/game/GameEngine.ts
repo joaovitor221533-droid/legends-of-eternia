@@ -1,4 +1,8 @@
 import * as THREE from 'three';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { ENEMY_ARCHETYPES } from '../data/enemies';
 import { HERO_MAP, HEROES } from '../data/heroes';
 import { resolveWeaponSocket } from '../data/weaponSockets';
@@ -24,6 +28,7 @@ import type {
 import { AssetManager } from './AssetManager';
 import { AudioEngine } from './AudioEngine';
 import { EntityController } from './EntityController';
+import { createContactAOTexture } from './ProceduralTextures';
 import { clearSave, hasSavedGame, loadSave, loadSettings, persistSave, persistSettings } from './SaveManager';
 import { SkyAndWeather } from './SkyAndWeather';
 import { getTerrainHeight } from './Terrain';
@@ -68,12 +73,18 @@ interface LiveProjectile {
   fromPlayer: boolean;
   color: number;
   isCrit: boolean;
+  isFire?: boolean;
+  emberTimer?: number;
 }
 
 export class GameEngine {
   private canvas: HTMLCanvasElement;
   private onSnapshot: (snap: GameSnapshot) => void;
   private renderer: THREE.WebGLRenderer;
+  private composer: EffectComposer | null = null;
+  private bloomPass: UnrealBloomPass | null = null;
+  private baseBloomStrength = 0.24;
+  private fireBloomBoost = 0;
   private scene: THREE.Scene;
   private camera: THREE.PerspectiveCamera;
   private assets: AssetManager;
@@ -81,6 +92,8 @@ export class GameEngine {
   private sky: SkyAndWeather;
   private vfx: VFXSystem;
   private worldBuilder: WorldBuilder;
+  private contactAOTex: THREE.CanvasTexture;
+  private contactAOGeo: THREE.PlaneGeometry;
 
   private rafId: number | null = null;
   private lastTime = 0;
@@ -112,6 +125,7 @@ export class GameEngine {
   private playerRoot: THREE.Group | null = null;
   private playerCtrl: EntityController | VRMController | null = null;
   private playerAura: THREE.Mesh | null = null;
+  private playerAO: THREE.Mesh | null = null;
   private playerPos = new THREE.Vector3(0, 0, 10);
   private playerVelY = 0;
   private playerGrounded = true;
@@ -179,13 +193,44 @@ export class GameEngine {
       powerPreference: 'high-performance',
     });
     this.renderer.shadowMap.enabled = this.settings.quality !== 'low';
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.12;
-    this.applyQuality();
+    this.renderer.toneMappingExposure = 1.08;
 
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(56, window.innerWidth / window.innerHeight, 0.3, 650);
+
+    // Shared soft radial contact AO decal texture/geometry
+    this.contactAOTex = createContactAOTexture();
+    this.contactAOGeo = new THREE.PlaneGeometry(2, 2);
+    this.contactAOGeo.rotateX(-Math.PI / 2);
+
+    // Selective HDR Bloom pipeline: threshold=1.05 so ONLY fire skills/flames (>1.0) bloom cleanly!
+    const initW = Math.max(1, window.innerWidth);
+    const initH = Math.max(1, window.innerHeight);
+    try {
+      const bloomScale = this.isMobile ? 0.5 : 0.65;
+      const hdrTarget = new THREE.WebGLRenderTarget(initW, initH, {
+        type: THREE.HalfFloatType,
+        minFilter: THREE.LinearFilter,
+        magFilter: THREE.LinearFilter,
+      });
+      this.composer = new EffectComposer(this.renderer, hdrTarget);
+      this.composer.addPass(new RenderPass(this.scene, this.camera));
+      this.bloomPass = new UnrealBloomPass(
+        new THREE.Vector2(Math.max(1, Math.round(initW * bloomScale)), Math.max(1, Math.round(initH * bloomScale))),
+        this.baseBloomStrength,
+        0.42,
+        1.05
+      );
+      this.composer.addPass(this.bloomPass);
+      this.composer.addPass(new OutputPass());
+    } catch {
+      this.composer = null;
+      this.bloomPass = null;
+    }
+
+    this.applyQuality();
 
     this.assets = new AssetManager();
     this.audio = new AudioEngine();
@@ -205,6 +250,14 @@ export class GameEngine {
     this.renderer.setPixelRatio(dpr);
     this.renderer.shadowMap.enabled = this.settings.quality !== 'low';
     if (this.sky) this.sky.setShadowQuality(this.settings.quality === 'high' ? 2048 : 1024);
+    this.baseBloomStrength = this.settings.quality === 'high' ? 0.26 : this.settings.quality === 'medium' ? 0.18 : 0.0;
+    if (this.bloomPass) {
+      this.bloomPass.enabled = this.settings.quality !== 'low';
+      this.bloomPass.strength = this.baseBloomStrength + this.fireBloomBoost;
+    }
+    if (this.composer) {
+      this.composer.setPixelRatio(dpr);
+    }
   }
 
   private async bootstrap(): Promise<void> {
@@ -249,6 +302,13 @@ export class GameEngine {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h, false);
+    if (this.composer) {
+      this.composer.setSize(w, h);
+    }
+    if (this.bloomPass) {
+      const scale = this.isMobile ? 0.5 : 0.65;
+      this.bloomPass.setSize(Math.max(1, Math.round(w * scale)), Math.max(1, Math.round(h * scale)));
+    }
   };
 
   private handleKeyDown = (e: KeyboardEvent) => {
@@ -703,6 +763,21 @@ export class GameEngine {
     root.add(aura);
     this.playerAura = aura;
 
+    // Grounded soft contact AO shadow disc beneath player feet
+    const pAO = new THREE.Mesh(
+      this.contactAOGeo,
+      new THREE.MeshBasicMaterial({
+        map: this.contactAOTex,
+        transparent: true,
+        opacity: 0.62,
+        depthWrite: false,
+      })
+    );
+    pAO.scale.set(0.68, 1, 0.68);
+    pAO.position.y = 0.03;
+    root.add(pAO);
+    this.playerAO = pAO;
+
     this.playerRoot = root;
     this.playerCtrl = ctrl;
     this.scene.add(this.playerRoot);
@@ -753,6 +828,21 @@ export class GameEngine {
         });
         const y = getTerrainHeight(this.region, x, z) + (arch.yOffset ?? 0);
         inst.root.position.set(x, y, z);
+
+        // Grounded soft contact AO shadow disc under enemy
+        const eAO = new THREE.Mesh(
+          this.contactAOGeo,
+          new THREE.MeshBasicMaterial({
+            map: this.contactAOTex,
+            transparent: true,
+            opacity: arch.isBoss ? 0.72 : 0.58,
+            depthWrite: false,
+          })
+        );
+        const aoR = Math.max(0.65, arch.radius * 0.92);
+        eAO.scale.set(aoR, 1, aoR);
+        eAO.position.y = -(arch.yOffset ?? 0) + 0.04;
+        inst.root.add(eAO);
 
         // World-space floating HP bar
         const bw = arch.isBoss ? 3.8 : 1.5;
@@ -1016,6 +1106,19 @@ export class GameEngine {
     this.audio.sfxSkill(Boolean(skill.isUltimate));
     this.vfx.spawnElementalRibbon(this.playerPos, skill.color, skill.isUltimate ? 0xe879f9 : 0xffffff, skill.isUltimate ? 1.15 : 0.72);
     const dmg = t.atk * skill.damageMult;
+    const isFire =
+      this.heroDef.element === 'Fogo' ||
+      skill.kind === 'meteor' ||
+      skill.color === 0xff5a26 ||
+      skill.color === 0xff7b29 ||
+      skill.color === 0xff451f ||
+      skill.color === 0xff3b1a ||
+      skill.color === 0xff7338 ||
+      skill.color === 0xff6229;
+
+    if (isFire && this.settings.quality !== 'low') {
+      this.fireBloomBoost = Math.max(this.fireBloomBoost, skill.isUltimate ? 0.85 : 0.56);
+    }
 
     if (skill.kind === 'heal') {
       const amt = Math.round(this.getMaxHp() * skill.damageMult);
@@ -1029,10 +1132,14 @@ export class GameEngine {
       this.vfx.addFloatingText(this.playerPos, '+PODER!', 'info');
       this.audio.sfxHeal();
     } else if (skill.kind === 'projectile') {
-      this.spawnProjectile(skill.color, dmg, 24, skill.radius * 0.5, skill.range);
+      this.spawnProjectile(skill.color, dmg, 24, skill.radius * 0.5, skill.range, isFire);
     } else if (skill.kind === 'slash_wave') {
-      this.vfx.spawnSlash(this.playerPos, this.playerYaw, skill.color, 1.8);
-      this.spawnProjectile(skill.color, dmg, 18, skill.radius * 0.85, skill.range);
+      if (isFire) {
+        this.vfx.spawnFireSlash(this.playerPos, this.playerYaw, skill.color, 1.85);
+      } else {
+        this.vfx.spawnSlash(this.playerPos, this.playerYaw, skill.color, 1.8);
+      }
+      this.spawnProjectile(skill.color, dmg, 18, skill.radius * 0.85, skill.range, isFire);
     } else if (skill.kind === 'dash_strike') {
       const steps = Math.min(skill.range, 7);
       this.playerPos.x += Math.sin(this.playerYaw) * steps;
@@ -1043,8 +1150,12 @@ export class GameEngine {
         this.playerPos.z = res.z;
       }
       this.clampToWorld(this.playerPos);
-      this.vfx.spawnBurst(this.playerPos, skill.color, 14, 5);
-      this.vfx.spawnShockwave(this.playerPos, skill.radius, skill.color, 0.4);
+      if (isFire) {
+        this.vfx.spawnFireNova(this.playerPos, skill.radius, skill.color, false);
+      } else {
+        this.vfx.spawnBurst(this.playerPos, skill.color, 14, 5);
+        this.vfx.spawnShockwave(this.playerPos, skill.radius, skill.color, 0.4);
+      }
       this.dealAreaDamage(this.playerPos.x, this.playerPos.z, skill.radius, dmg, true);
     } else if (skill.kind === 'lightning') {
       const tx = this.playerPos.x + Math.sin(this.playerYaw) * Math.min(skill.range * 0.55, 7);
@@ -1058,30 +1169,55 @@ export class GameEngine {
       for (let i = 0; i < 4; i++) {
         const ox = tx + (Math.random() - 0.5) * 6;
         const oz = tz + (Math.random() - 0.5) * 6;
-        this.vfx.spawnBeam(new THREE.Vector3(ox, getTerrainHeight(this.region, ox, oz), oz), skill.color, 0.7);
+        const impact = new THREE.Vector3(ox, getTerrainHeight(this.region, ox, oz), oz);
+        if (isFire) {
+          this.vfx.spawnFireMeteor(impact, skill.color, 3.6);
+        } else {
+          this.vfx.spawnBeam(impact, skill.color, 0.7);
+        }
       }
-      this.vfx.spawnShockwave(new THREE.Vector3(tx, getTerrainHeight(this.region, tx, tz), tz), skill.radius, skill.color, 0.75);
+      const centerImpact = new THREE.Vector3(tx, getTerrainHeight(this.region, tx, tz), tz);
+      if (isFire) {
+        this.vfx.spawnFireNova(centerImpact, skill.radius, skill.color, true);
+      } else {
+        this.vfx.spawnShockwave(centerImpact, skill.radius, skill.color, 0.75);
+      }
       this.dealAreaDamage(tx, tz, skill.radius, dmg, true);
       this.triggerShake(0.35, 0.55);
     } else {
       // aoe_burst, frost_nova, shadow_storm
-      this.vfx.spawnShockwave(this.playerPos, skill.radius, skill.color, skill.isUltimate ? 0.8 : 0.5);
-      this.vfx.spawnBurst(this.playerPos, skill.color, skill.isUltimate ? 24 : 14, skill.isUltimate ? 8 : 5);
-      if (skill.isUltimate) {
-        this.vfx.spawnBeam(this.playerPos, skill.color, 0.9);
-        this.triggerShake(0.4, 0.6);
+      if (isFire) {
+        this.vfx.spawnFireNova(this.playerPos, skill.radius, skill.color, Boolean(skill.isUltimate));
+        if (skill.isUltimate) this.triggerShake(0.4, 0.6);
+      } else {
+        this.vfx.spawnShockwave(this.playerPos, skill.radius, skill.color, skill.isUltimate ? 0.8 : 0.5);
+        this.vfx.spawnBurst(this.playerPos, skill.color, skill.isUltimate ? 24 : 14, skill.isUltimate ? 8 : 5);
+        if (skill.isUltimate) {
+          this.vfx.spawnBeam(this.playerPos, skill.color, 0.9);
+          this.triggerShake(0.4, 0.6);
+        }
       }
       this.dealAreaDamage(this.playerPos.x, this.playerPos.z, skill.radius, dmg, Boolean(skill.isUltimate));
     }
     this.emitSnapshot();
   }
 
-  private spawnProjectile(color: number, dmg: number, speed: number, radius: number, range: number): void {
+  private spawnProjectile(color: number, dmg: number, speed: number, radius: number, range: number, isFire = false): void {
     const dir = new THREE.Vector3(Math.sin(this.playerYaw), 0, Math.cos(this.playerYaw));
+    const mat = isFire
+      ? new THREE.MeshBasicMaterial({
+          color: new THREE.Color(color).multiplyScalar(2.9),
+          toneMapped: false,
+        })
+      : new THREE.MeshBasicMaterial({ color });
     const mesh = new THREE.Mesh(
-      new THREE.SphereGeometry(Math.max(0.32, radius * 0.45), 10, 10),
-      new THREE.MeshBasicMaterial({ color })
+      new THREE.SphereGeometry(Math.max(0.32, radius * 0.45), 12, 12),
+      mat
     );
+    if (isFire) {
+      const fireLight = new THREE.PointLight(color, 4.2, 10, 1.8);
+      mesh.add(fireLight);
+    }
     const start = this.playerPos.clone().add(new THREE.Vector3(0, 1.25, 0)).addScaledVector(dir, 1.0);
     mesh.position.copy(start);
     this.scene.add(mesh);
@@ -1099,6 +1235,8 @@ export class GameEngine {
       fromPlayer: true,
       color,
       isCrit,
+      isFire,
+      emberTimer: 0,
     });
   }
 
@@ -1566,7 +1704,17 @@ export class GameEngine {
       }
     }
 
-    this.renderer.render(this.scene, this.camera);
+    if (this.fireBloomBoost > 0.001) {
+      this.fireBloomBoost = Math.max(0, this.fireBloomBoost - dt * 1.15);
+    }
+    if (this.bloomPass) {
+      this.bloomPass.strength = this.baseBloomStrength + this.fireBloomBoost;
+    }
+    if (this.composer && this.settings.quality !== 'low') {
+      this.composer.render();
+    } else {
+      this.renderer.render(this.scene, this.camera);
+    }
 
     this.snapshotTimer += dt;
     if (this.snapshotTimer >= 0.07) {
@@ -1628,6 +1776,17 @@ export class GameEngine {
       const res = resolveObstacleColliders(this.playerPos.x, this.playerPos.z, 0.65, this.world.colliders);
       this.playerPos.x = res.x;
       this.playerPos.z = res.z;
+      // Active wildlife colliders so player cannot walk straight through deer/foxes
+      for (const w of this.world.wildlife) {
+        const dx = this.playerPos.x - w.x;
+        const dz = this.playerPos.z - w.z;
+        const d = Math.hypot(dx, dz);
+        const minR = w.radius + 0.65;
+        if (d < minR && d > 0.001) {
+          this.playerPos.x = w.x + (dx / d) * minR;
+          this.playerPos.z = w.z + (dz / d) * minR;
+        }
+      }
     }
 
     this.clampToWorld(this.playerPos);
@@ -1647,6 +1806,13 @@ export class GameEngine {
     if (this.playerRoot) {
       this.playerRoot.position.copy(this.playerPos);
       this.playerRoot.rotation.y = this.playerYaw;
+    }
+    if (this.playerAO) {
+      const airH = Math.max(0, this.playerPos.y - groundY);
+      this.playerAO.position.y = -airH + 0.03;
+      const aoScale = Math.max(0.32, 0.68 - airH * 0.08);
+      this.playerAO.scale.set(aoScale, 1, aoScale);
+      (this.playerAO.material as THREE.MeshBasicMaterial).opacity = Math.max(0.18, 0.62 - airH * 0.14);
     }
     if (this.playerAura) {
       this.playerAura.rotation.z += dt * (this.buffTimer > 0 ? 4.0 : 1.1);
@@ -1733,6 +1899,16 @@ export class GameEngine {
         const res = resolveObstacleColliders(e.x, e.z, enemyR, this.world.colliders);
         e.x = res.x;
         e.z = res.z;
+        for (const w of this.world.wildlife) {
+          const wdx = e.x - w.x;
+          const wdz = e.z - w.z;
+          const wd = Math.hypot(wdx, wdz);
+          const minR = w.radius + enemyR;
+          if (wd < minR && wd > 0.001) {
+            e.x = w.x + (wdx / wd) * minR;
+            e.z = w.z + (wdz / wd) * minR;
+          }
+        }
       }
 
       e.y = getTerrainHeight(this.region, e.x, e.z) + (e.archetype.yOffset ?? 0);
@@ -1754,6 +1930,13 @@ export class GameEngine {
       p.life -= dt;
       p.pos.addScaledVector(p.dir, p.speed * dt);
       p.mesh.position.copy(p.pos);
+      if (p.isFire) {
+        p.emberTimer = (p.emberTimer ?? 0) - dt;
+        if (p.emberTimer <= 0) {
+          p.emberTimer = 0.045;
+          this.vfx.spawnFireEmbers(p.pos, p.color, 2, 1.4);
+        }
+      }
       let remove = p.life <= 0;
 
       if (!remove && p.fromPlayer) {
@@ -1762,7 +1945,14 @@ export class GameEngine {
           const d = Math.hypot(e.x - p.pos.x, e.z - p.pos.z);
           if (d <= p.radius + e.archetype.radius) {
             this.damageEnemy(e, p.dmg, p.isCrit, true);
-            this.vfx.spawnBurst(p.pos, p.color, 8, 4);
+            if (p.isFire) {
+              this.vfx.spawnFireNova(p.pos, Math.max(2.2, p.radius * 1.4), p.color, false);
+              if (this.settings.quality !== 'low') {
+                this.fireBloomBoost = Math.max(this.fireBloomBoost, 0.5);
+              }
+            } else {
+              this.vfx.spawnBurst(p.pos, p.color, 8, 4);
+            }
             remove = true;
             break;
           }
@@ -1828,36 +2018,146 @@ export class GameEngine {
       p.ring.rotation.z += dt * 1.4;
     }
     for (const l of this.world.bonfireLights) {
-      l.intensity = 1.65 + Math.sin(now * 0.011) * 0.25;
+      l.intensity = 1.95 + Math.sin(now * 0.012) * 0.35;
     }
-    for (const w of this.world.wildlife) {
+
+    const wildlife = this.world.wildlife;
+    const minVillageD = this.region.biome === 'forest' ? 43 : 24;
+    const worldLim = this.region.size * 0.5 - 8;
+    const lerpAngle = (cur: number, target: number, alpha: number) => {
+      let diff = target - cur;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      return cur + diff * Math.min(1, alpha);
+    };
+
+    for (let i = 0; i < wildlife.length; i++) {
+      const w = wildlife[i];
       w.waitTimer -= dt;
-      const dx = w.targetX - w.root.position.x;
-      const dz = w.targetZ - w.root.position.z;
-      const d = Math.hypot(dx, dz);
-      if (d > 0.6) {
-        w.root.position.x += (dx / d) * 2.0 * dt;
-        w.root.position.z += (dz / d) * 2.0 * dt;
-        w.root.position.y = getTerrainHeight(this.region, w.root.position.x, w.root.position.z);
-        w.root.rotation.y = Math.atan2(dx, dz);
-        w.controller.play('walk', 0.2);
+      if (w.fleeTimer > 0) w.fleeTimer -= dt;
+
+      const pdx = w.x - this.playerPos.x;
+      const pdz = w.z - this.playerPos.z;
+      const distPlayer = Math.hypot(pdx, pdz);
+
+      // Flee gracefully if player approaches closely during gameplay
+      if (this.mode === 'playing' && distPlayer < 6.4) {
+        w.state = 'flee';
+        w.fleeTimer = 2.2;
+      }
+
+      let moveSpeed = 0;
+      let moveX = 0;
+      let moveZ = 0;
+      let targetYaw = w.yaw;
+      let anim: 'idle' | 'walk' = 'idle';
+
+      if (w.state === 'flee') {
+        if (distPlayer > 11.2 && w.fleeTimer <= 0) {
+          w.state = 'idle';
+          w.waitTimer = 2.0 + Math.random() * 2.5;
+        } else {
+          const inv = 1 / Math.max(0.01, distPlayer);
+          moveX = pdx * inv;
+          moveZ = pdz * inv;
+          moveSpeed = w.speed * 2.05;
+          targetYaw = Math.atan2(moveX, moveZ);
+          anim = 'walk';
+        }
+      } else if (w.state === 'walk') {
+        const dx = w.targetX - w.x;
+        const dz = w.targetZ - w.z;
+        const d = Math.hypot(dx, dz);
+        if (d > 0.55) {
+          moveX = dx / d;
+          moveZ = dz / d;
+          moveSpeed = w.speed;
+          targetYaw = Math.atan2(moveX, moveZ);
+          anim = 'walk';
+        } else {
+          const nearHomeShore = w.habitat === 'shore' && Math.hypot(w.x - w.homeX, w.z - w.homeZ) < 1.8;
+          w.state = nearHomeShore ? 'drink' : 'idle';
+          w.waitTimer = 2.5 + Math.random() * 4.5;
+        }
       } else {
-        w.controller.play('idle', 0.2);
+        // idle or drinking at the lake/river shoreline
+        anim = 'idle';
+        if (w.state === 'drink') {
+          targetYaw = w.drinkYaw;
+        }
         if (w.waitTimer <= 0) {
-          w.waitTimer = 2 + Math.random() * 4;
-          const nx = w.homeX + (Math.random() - 0.5) * 14;
-          const nz = w.homeZ + (Math.random() - 0.5) * 14;
-          const minVillageD = this.region.biome === 'forest' ? 44 : 24;
-          if (
-            Math.hypot(nx - this.region.villageCenter[0], nz - this.region.villageCenter[1]) >= minVillageD &&
-            getTerrainHeight(this.region, nx, nz) > this.region.waterLevel + 0.5
-          ) {
-            w.targetX = nx;
-            w.targetZ = nz;
+          if (w.habitat === 'shore' && Math.random() < 0.48) {
+            w.targetX = w.homeX;
+            w.targetZ = w.homeZ;
+            w.state = 'walk';
+          } else {
+            const wanderR = w.habitat === 'shore' ? 9 : 16;
+            const nx = w.homeX + (Math.random() - 0.5) * wanderR;
+            const nz = w.homeZ + (Math.random() - 0.5) * wanderR;
+            const dV = Math.hypot(nx - this.region.villageCenter[0], nz - this.region.villageCenter[1]);
+            const nh = getTerrainHeight(this.region, nx, nz);
+            const minH = w.habitat === 'shore' ? this.region.waterLevel + 0.14 : this.region.waterLevel + 0.5;
+            if (dV >= minVillageD && Math.abs(nx) < worldLim && Math.abs(nz) < worldLim && nh > minH) {
+              w.targetX = nx;
+              w.targetZ = nz;
+              w.state = 'walk';
+            } else {
+              w.waitTimer = 1.2 + Math.random() * 2.0;
+            }
           }
         }
       }
-      w.controller.update(dt);
+
+      if (moveSpeed > 0) {
+        const nextX = Math.max(-worldLim, Math.min(worldLim, w.x + moveX * moveSpeed * dt));
+        const nextZ = Math.max(-worldLim, Math.min(worldLim, w.z + moveZ * moveSpeed * dt));
+        const nextH = getTerrainHeight(this.region, nextX, nextZ);
+        if (nextH >= this.region.waterLevel + 0.1) {
+          w.x = nextX;
+          w.z = nextZ;
+        } else if (w.state === 'flee') {
+          // Slide tangentially along the shoreline instead of walking into deep water
+          const altX = Math.max(-worldLim, Math.min(worldLim, w.x - moveZ * moveSpeed * dt));
+          const altZ = Math.max(-worldLim, Math.min(worldLim, w.z + moveX * moveSpeed * dt));
+          if (getTerrainHeight(this.region, altX, altZ) >= this.region.waterLevel + 0.1) {
+            w.x = altX;
+            w.z = altZ;
+          }
+        } else {
+          w.state = w.habitat === 'shore' ? 'drink' : 'idle';
+          w.waitTimer = 1.5 + Math.random() * 2.5;
+        }
+      }
+
+      // Resolve wildlife against buildings, trees, rocks, walls, and stalls
+      const res = resolveObstacleColliders(w.x, w.z, w.radius, this.world.colliders);
+      w.x = res.x;
+      w.z = res.z;
+
+      // Prevent wildlife from stacking/clipping through each other
+      for (let j = i + 1; j < wildlife.length; j++) {
+        const o = wildlife[j];
+        const sdx = o.x - w.x;
+        const sdz = o.z - w.z;
+        const sd = Math.hypot(sdx, sdz);
+        const minR = w.radius + o.radius + 0.1;
+        if (sd < minR && sd > 0.001) {
+          const push = (minR - sd) * 0.5;
+          const nx = sdx / sd;
+          const nz = sdz / sd;
+          w.x -= nx * push;
+          w.z -= nz * push;
+          o.x += nx * push;
+          o.z += nz * push;
+        }
+      }
+
+      w.yaw = lerpAngle(w.yaw, targetYaw, dt * (w.state === 'flee' ? 9.0 : 4.2));
+      const wy = getTerrainHeight(this.region, w.x, w.z);
+      w.root.position.set(w.x, wy, w.z);
+      w.root.rotation.y = w.yaw;
+      w.controller.play(anim, 0.2);
+      w.controller.update(dt * (w.state === 'flee' ? 1.55 : 1.0));
     }
   }
 

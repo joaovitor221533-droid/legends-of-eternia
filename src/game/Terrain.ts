@@ -53,6 +53,13 @@ export function getTerrainHeight(region: RegionDef, x: number, z: number): numbe
     const bridgeMask = 1 - smoothstep(4.5, 8.5, Math.abs(x));
     const riverCut = (1 - smoothstep(3.2, 8.5, dRiver)) * (1 - bridgeMask * 0.92);
     h -= riverCut * 2.2;
+
+    // Scenic Lago da Aurora basin connected to the eastern river in Vale de Aethelgard
+    if (region.biome === 'forest') {
+      const dLake = Math.hypot((x - 58) * 0.92, (z - 38) * 1.05);
+      const lakeCut = 1 - smoothstep(9.0, 16.5, dLake);
+      h -= lakeCut * 2.5;
+    }
   }
 
   // Natural mountain border rim so player stays inside the expanded open-world zone
@@ -73,8 +80,10 @@ export function createTerrainMesh(region: RegionDef, segments = 112): THREE.Grou
   const cBase = new THREE.Color(0xffffff);
   const cPath = new THREE.Color(region.biome === 'citadel' ? 0xcfd3e8 : region.biome === 'snow' ? 0xd9e8f5 : 0xf2dfc0);
   const cRock = new THREE.Color(region.biome === 'snow' ? 0xa3b9cf : region.biome === 'desert' ? 0xc99672 : 0x8f9ab0);
+  const cAoTint = new THREE.Color(region.biome === 'citadel' ? 0x2c304f : region.biome === 'desert' ? 0x7c4e32 : 0x3b593c);
   const cTemp = new THREE.Color();
   const isCity = region.biome === 'forest';
+  const plazaR = isCity ? 18.5 : 15.5;
 
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i);
@@ -93,6 +102,20 @@ export function createTerrainMesh(region: RegionDef, segments = 112): THREE.Grou
     if (y > 4.4) {
       cTemp.lerp(cRock, Math.min(1, (y - 4.4) / 6));
     }
+
+    // Procedural Ambient Occlusion: cavity curvature + wet shoreline + cliff base + cobblestone curb
+    const hAvg =
+      (getTerrainHeight(region, x + 2.2, z) +
+        getTerrainHeight(region, x - 2.2, z) +
+        getTerrainHeight(region, x, z + 2.2) +
+        getTerrainHeight(region, x, z - 2.2)) *
+      0.25;
+    const concavity = Math.max(0, Math.min(1, (hAvg - y) * 0.85));
+    const shoreDist = Math.abs(y - region.waterLevel);
+    const wetAO = y < region.waterLevel + 0.9 ? (1 - smoothstep(0.0, 0.9, Math.max(0, shoreDist))) * 0.28 : 0;
+    const curbAO = (1 - smoothstep(0.0, 1.4, Math.abs(dVillage - plazaR))) * 0.16;
+    const aoStrength = Math.min(0.42, concavity * 0.55 + wetAO + curbAO);
+    cTemp.lerp(cAoTint, aoStrength);
 
     colors[i * 3] = cTemp.r;
     colors[i * 3 + 1] = cTemp.g;
@@ -123,7 +146,6 @@ export function createTerrainMesh(region: RegionDef, segments = 112): THREE.Grou
   const cobbleTex = createCobbleTexture(cobbleTint, mortarTint);
   const plazaMat = new THREE.MeshStandardMaterial({ map: cobbleTex, roughness: 0.85, metalness: 0.05 });
 
-  const plazaR = isCity ? 18.5 : 15.5;
   const plaza = new THREE.Mesh(new THREE.CircleGeometry(plazaR, 48), plazaMat);
   plaza.rotation.x = -Math.PI / 2;
   plaza.position.set(region.villageCenter[0], 0.16, region.villageCenter[1]);
@@ -179,9 +201,10 @@ export function createTerrainMesh(region: RegionDef, segments = 112): THREE.Grou
       color: grassColor,
       roughness: 0.85,
       emissive: region.biome === 'autumn' ? 0x3b2600 : 0x183810,
-      emissiveIntensity: 0.18,
+      emissiveIntensity: 0.14,
     });
     const inst = new THREE.InstancedMesh(tuftGeo, grassMat, grassCount);
+    inst.receiveShadow = true;
     const dummy = new THREE.Object3D();
     const minGrassR = isCity ? 38 : 17;
     let placed = 0;

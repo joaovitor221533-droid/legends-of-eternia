@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { ChestSpawn, NPCDef, RegionDef } from '../types/game';
 import { AssetManager } from './AssetManager';
 import { EntityController } from './EntityController';
-import { createAnimeWaterMaterial, createCobbleTexture } from './ProceduralTextures';
+import { createAnimeWaterMaterial, createCobbleTexture, createContactAOTexture } from './ProceduralTextures';
 import { createTerrainMesh, getTerrainHeight } from './Terrain';
 
 export interface BuiltNPC {
@@ -31,11 +31,20 @@ export interface BuiltPortal {
 export interface BuiltWildlife {
   root: THREE.Group;
   controller: EntityController;
+  x: number;
+  z: number;
+  yaw: number;
+  radius: number;
+  speed: number;
+  habitat: 'vegetation' | 'shore';
+  state: 'idle' | 'walk' | 'drink' | 'flee';
   homeX: number;
   homeZ: number;
   targetX: number;
   targetZ: number;
+  drinkYaw: number;
   waitTimer: number;
+  fleeTimer: number;
 }
 
 export interface ObstacleCollider {
@@ -328,6 +337,28 @@ export class WorldBuilder {
       region.biome === 'citadel' ? '#565b78' : '#a89670'
     );
 
+    const aoTex = createContactAOTexture();
+    const aoGeo = new THREE.PlaneGeometry(2, 2);
+    aoGeo.rotateX(-Math.PI / 2);
+    const makeContactAO = (scaleX: number, scaleZ = scaleX, opacity = 0.62): THREE.Mesh => {
+      const m = new THREE.Mesh(
+        aoGeo,
+        new THREE.MeshBasicMaterial({
+          map: aoTex,
+          transparent: true,
+          opacity,
+          depthWrite: false,
+          polygonOffset: true,
+          polygonOffsetFactor: -1,
+          polygonOffsetUnits: -1,
+        })
+      );
+      m.scale.set(scaleX, 1, scaleZ);
+      m.position.y = 0.04;
+      m.renderOrder = 1;
+      return m;
+    };
+
     const place = async (
       url: string,
       x: number,
@@ -371,8 +402,13 @@ export class WorldBuilder {
             hd,
             rotY,
           });
+          const ao = makeContactAO(sz.x * 0.68, sz.z * 0.68, 0.7);
+          ao.position.set(dxLocal, 0.05, dzLocal);
+          inst.root.add(ao);
         } else if (opts.colliderR && opts.colliderR > 0) {
           colliders.push({ x, z, r: opts.colliderR });
+          const isTree = url.includes('tree_');
+          inst.root.add(makeContactAO(isTree ? opts.colliderR * 3.8 : opts.colliderR * 1.45, isTree ? opts.colliderR * 3.8 : opts.colliderR * 1.45, isTree ? 0.58 : 0.62));
         }
         inst.root.rotation.y = rotY;
         group.add(inst.root);
@@ -384,10 +420,27 @@ export class WorldBuilder {
 
     const addCampfireLight = (x: number, z: number, color = 0xff9436) => {
       const y = getTerrainHeight(region, x, z) + 1.4;
-      const pl = new THREE.PointLight(color, 1.8, 18);
+      const pl = new THREE.PointLight(color, 2.2, 20);
       pl.position.set(x, y, z);
       group.add(pl);
       bonfireLights.push(pl);
+      // Subtle HDR flame core so village bonfires/shrine flames gently bloom!
+      const isWarm = color === 0xff9436 || color === 0xffaa44 || color === 0xff9f45 || color === 0xff6e2b || color === 0xff471a;
+      if (isWarm) {
+        const flameOrb = new THREE.Mesh(
+          new THREE.SphereGeometry(0.28, 10, 10),
+          new THREE.MeshBasicMaterial({
+            color: new THREE.Color(color).multiplyScalar(2.4),
+            transparent: true,
+            opacity: 0.9,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+            toneMapped: false,
+          })
+        );
+        flameOrb.position.set(x, getTerrainHeight(region, x, z) + 0.65, z);
+        group.add(flameOrb);
+      }
     };
 
     onProgress?.(35, 'Ergendo cidades, moinhos, torres e mercados...');
@@ -397,6 +450,7 @@ export class WorldBuilder {
       // Grand central marble fountain (signature Mondstadt plaza centerpiece!)
       const fountain = buildGrandFountain(animatedWaterMats, spinObjects);
       fountain.position.set(0, getTerrainHeight(region, 0, 1.2) + 0.14, 1.2);
+      fountain.add(makeContactAO(4.1, 4.1, 0.65));
       group.add(fountain);
       colliders.push({ x: 0, z: 1.2, r: 3.3 });
 
@@ -674,6 +728,7 @@ export class WorldBuilder {
         const y = getTerrainHeight(region, def.x, def.z);
         inst.root.position.set(def.x, y, def.z);
         inst.root.rotation.y = def.rotY;
+        inst.root.add(makeContactAO(0.95, 0.95, 0.62));
         group.add(inst.root);
 
         const marker = new THREE.Mesh(
@@ -707,6 +762,7 @@ export class WorldBuilder {
         y = Math.max(region.waterLevel + 0.5, getTerrainHeight(region, cx, cz));
       }
       inst.root.position.set(cx, y, cz);
+      inst.root.add(makeContactAO(1.05, 0.85, 0.65));
       group.add(inst.root);
 
       const glow = new THREE.Mesh(
@@ -758,43 +814,136 @@ export class WorldBuilder {
       portals.push({ x: p.x, z: p.z, target: p.target, label: p.label, root, ring });
     }
 
-    // ==================== WILDLIFE ====================
+    // ==================== WILDLIFE (VEGETATION GROVES + LAKE/RIVER SHORES) ====================
+    const spawnAnimal = async (
+      modelUrl: string,
+      x: number,
+      z: number,
+      targetHeight: number,
+      radius: number,
+      habitat: 'vegetation' | 'shore',
+      drinkYaw: number,
+      tint?: number
+    ) => {
+      try {
+        const res = resolveObstacleColliders(x, z, radius + 0.3, colliders);
+        const ax = res.x;
+        const az = res.z;
+        if (getTerrainHeight(region, ax, az) < region.waterLevel + 0.12) return;
+        const inst = await this.assets.instantiate(modelUrl, {
+          targetHeight,
+          tint: tint ?? 0xffffff,
+          useToon: true,
+          castShadow: true,
+          receiveShadow: true,
+        });
+        const ay = getTerrainHeight(region, ax, az);
+        const initYaw = habitat === 'shore' ? drinkYaw : rng() * Math.PI * 2;
+        inst.root.position.set(ax, ay, az);
+        inst.root.rotation.y = initYaw;
+        inst.root.add(makeContactAO(radius * 1.45, radius * 1.65, 0.56));
+        group.add(inst.root);
+
+        wildlife.push({
+          root: inst.root,
+          controller: new EntityController(inst.root, inst.model, inst.animations),
+          x: ax,
+          z: az,
+          yaw: initYaw,
+          radius,
+          speed: modelUrl.includes('fox') ? 2.45 : 2.1,
+          habitat,
+          state: habitat === 'shore' && rng() < 0.55 ? 'drink' : 'idle',
+          homeX: ax,
+          homeZ: az,
+          targetX: ax,
+          targetZ: az,
+          drinkYaw,
+          waitTimer: 1.5 + rng() * 3.5,
+          fleeTimer: 0,
+        });
+      } catch {
+        // ignore
+      }
+    };
+
     if (region.ambientWildlife) {
       for (const w of region.ambientWildlife) {
-        const wHeight = w.modelUrl.includes('stag') ? 1.55 : 0.72;
+        const isStag = w.modelUrl.includes('stag');
+        const baseHeight = isStag ? 1.58 : 0.72;
+        const baseRadius = isStag ? 0.72 : 0.45;
         for (let i = 0; i < w.count; i++) {
           let x = 0;
           let z = 0;
           let valid = false;
-          for (let tries = 0; tries < 30; tries++) {
+          for (let tries = 0; tries < 36; tries++) {
             const span = Math.max(95, region.size * 0.72);
             x = (rng() - 0.5) * span;
             z = (rng() - 0.5) * span - 10;
             const dVillage = Math.hypot(x - region.villageCenter[0], z - region.villageCenter[1]);
             const dBoss = Math.hypot(x - region.bossArena[0], z - region.bossArena[1]);
-            if (dVillage >= (isExpandedCity ? 44 : 26) && dBoss >= 20 && getTerrainHeight(region, x, z) > region.waterLevel + 0.55) {
+            const h = getTerrainHeight(region, x, z);
+            if (dVillage >= (isExpandedCity ? 44 : 26) && dBoss >= 22 && h > region.waterLevel + 0.55 && Math.abs(x) > 8) {
               valid = true;
               break;
             }
           }
           if (!valid) continue;
-          try {
-            const inst = await this.assets.instantiate(w.modelUrl, { targetHeight: wHeight, useToon: true });
-            inst.root.position.set(x, getTerrainHeight(region, x, z), z);
-            group.add(inst.root);
-            wildlife.push({
-              root: inst.root,
-              controller: new EntityController(inst.root, inst.model, inst.animations),
-              homeX: x,
-              homeZ: z,
-              targetX: x,
-              targetZ: z,
-              waitTimer: 1 + rng() * 3,
-            });
-          } catch {
-            // ignore
+          const isYoung = i % 3 === 2;
+          const hScale = isYoung ? 0.74 : 0.94 + rng() * 0.16;
+          await spawnAnimal(w.modelUrl, x, z, baseHeight * hScale, baseRadius * hScale, 'vegetation', rng() * Math.PI * 2, isYoung ? 0xf5e2c4 : undefined);
+        }
+      }
+    }
+
+    // Extra shoreline animals grazing & drinking right along Lago da Aurora and the riverbanks!
+    if (region.biome === 'forest' || region.biome === 'autumn') {
+      const shoreSpots: Array<{ x: number; z: number; faceX: number; faceZ: number; model: string; h: number; r: number; tint?: number }> =
+        region.biome === 'forest'
+          ? [
+              // Around Lago da Aurora (58, 38)
+              { x: 43, z: 33, faceX: 58, faceZ: 38, model: '/models/monsters/stag.glb', h: 1.62, r: 0.74 },
+              { x: 45, z: 27, faceX: 58, faceZ: 38, model: '/models/monsters/stag.glb', h: 1.18, r: 0.56, tint: 0xf7e6cb },
+              { x: 70, z: 29, faceX: 58, faceZ: 38, model: '/models/monsters/fox.glb', h: 0.74, r: 0.46 },
+              { x: 72, z: 46, faceX: 58, faceZ: 38, model: '/models/monsters/stag.glb', h: 1.56, r: 0.72 },
+              { x: 56, z: 22, faceX: 58, faceZ: 38, model: '/models/monsters/fox.glb', h: 0.68, r: 0.44, tint: 0xffe4c4 },
+              // Along the Esmeralda riverbanks west & east of the bridge
+              { x: -18, z: 31, faceX: -18, faceZ: 35, model: '/models/monsters/fox.glb', h: 0.72, r: 0.45 },
+              { x: -34, z: 45, faceX: -34, faceZ: 36, model: '/models/monsters/stag.glb', h: 1.6, r: 0.72 },
+              { x: -24, z: 47, faceX: -24, faceZ: 35, model: '/models/monsters/stag.glb', h: 1.15, r: 0.55, tint: 0xf7e6cb },
+              { x: 22, z: 38, faceX: 22, faceZ: 45, model: '/models/monsters/fox.glb', h: 0.7, r: 0.44 },
+              { x: 30, z: 30, faceX: 30, faceZ: 45, model: '/models/monsters/stag.glb', h: 1.55, r: 0.72 },
+            ]
+          : [
+              // Solária autumn riverbanks
+              { x: -16, z: 12, faceX: -16, faceZ: 17, model: '/models/monsters/fox.glb', h: 0.74, r: 0.45 },
+              { x: -28, z: 26, faceX: -28, faceZ: 17, model: '/models/monsters/stag.glb', h: 1.58, r: 0.72 },
+              { x: 20, z: 19, faceX: 20, faceZ: 27, model: '/models/monsters/fox.glb', h: 0.68, r: 0.44, tint: 0xffdfc2 },
+              { x: 26, z: 36, faceX: 26, faceZ: 28, model: '/models/monsters/stag.glb', h: 1.52, r: 0.7 },
+            ];
+
+      for (const s of shoreSpots) {
+        // Walk from spot toward water face point to find the exact crisp shoreline height
+        let sx = s.x;
+        let sz = s.z;
+        const dirX = s.faceX - s.x;
+        const dirZ = s.faceZ - s.z;
+        const len = Math.max(0.01, Math.hypot(dirX, dirZ));
+        const ux = dirX / len;
+        const uz = dirZ / len;
+        for (let step = 0; step < 10; step++) {
+          const h = getTerrainHeight(region, sx, sz);
+          if (h > region.waterLevel + 0.16 && h < region.waterLevel + 1.1) break;
+          if (h >= region.waterLevel + 1.1) {
+            sx += ux * 1.1;
+            sz += uz * 1.1;
+          } else {
+            sx -= ux * 1.1;
+            sz -= uz * 1.1;
           }
         }
+        const drinkYaw = Math.atan2(ux, uz);
+        await spawnAnimal(s.model, sx, sz, s.h, s.r, 'shore', drinkYaw, s.tint);
       }
     }
 

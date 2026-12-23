@@ -126,26 +126,28 @@ export class SkyAndWeather {
     );
     scene.add(this.stars);
 
-    // Warm sunlit Genshin-style lighting rig + cool sky rim backlight
-    this.hemiLight = new THREE.HemisphereLight(0xd4efff, 0x6b8f55, 1.05);
+    // Warm sunlit Genshin-style lighting rig with tuned AO sky/ground bounce & cool rim backlight
+    this.hemiLight = new THREE.HemisphereLight(0xbfe4ff, 0x46633a, 0.82);
     scene.add(this.hemiLight);
 
-    this.sunLight = new THREE.DirectionalLight(0xfff4db, 1.9);
+    this.sunLight = new THREE.DirectionalLight(0xfff4db, 2.05);
     this.sunLight.position.set(50, 75, 45);
     this.sunLight.castShadow = true;
     this.sunLight.shadow.mapSize.set(shadowMapSize, shadowMapSize);
-    this.sunLight.shadow.camera.near = 10;
-    this.sunLight.shadow.camera.far = 220;
-    const d = 56;
+    this.sunLight.shadow.camera.near = 8;
+    this.sunLight.shadow.camera.far = 230;
+    const d = 66;
     this.sunLight.shadow.camera.left = -d;
     this.sunLight.shadow.camera.right = d;
     this.sunLight.shadow.camera.top = d;
     this.sunLight.shadow.camera.bottom = -d;
-    this.sunLight.shadow.bias = -0.0005;
+    this.sunLight.shadow.bias = -0.00035;
+    this.sunLight.shadow.normalBias = 0.045;
+    this.sunLight.shadow.radius = 3.6;
     scene.add(this.sunLight);
     scene.add(this.sunLight.target);
 
-    this.rimLight = new THREE.DirectionalLight(0xaad8ff, 0.55);
+    this.rimLight = new THREE.DirectionalLight(0x8ec2f5, 0.42);
     this.rimLight.position.set(-40, 32, -55);
     scene.add(this.rimLight);
   }
@@ -277,11 +279,16 @@ export class SkyAndWeather {
     this.stars.position.copy(playerPos);
     (this.stars.material as THREE.PointsMaterial).opacity = Math.max(0, 1 - dayFactor * 1.4) * 0.9;
 
-    this.sunLight.position.set(playerPos.x + Math.cos(angle) * 52, playerPos.y + Math.max(26, elev * 72), playerPos.z + 38);
-    this.sunLight.target.position.copy(playerPos);
+    // Texel-snap shadow camera target so soft shadows never shimmer/crawl while walking
+    const texelSize = (this.sunLight.shadow.camera.right - this.sunLight.shadow.camera.left) / Math.max(1, this.sunLight.shadow.mapSize.x);
+    const snapX = Math.round(playerPos.x / texelSize) * texelSize;
+    const snapY = Math.round(playerPos.y / texelSize) * texelSize;
+    const snapZ = Math.round(playerPos.z / texelSize) * texelSize;
+    this.sunLight.target.position.set(snapX, snapY, snapZ);
+    this.sunLight.position.set(snapX + Math.cos(angle) * 56, snapY + Math.max(30, elev * 76), snapZ + 40);
     this.sunLight.target.updateMatrixWorld();
 
-    let intensity = 0.85 + dayFactor * 1.15;
+    let intensity = 0.85 + dayFactor * 1.25;
     if (this.currentRegion?.biome === 'citadel') {
       intensity = 1.25;
       this.lightningTimer -= dt;
@@ -295,12 +302,12 @@ export class SkyAndWeather {
     this.sunLight.color.copy(
       this.currentRegion?.biome === 'citadel'
         ? new THREE.Color(0xcbd2ff)
-        : new THREE.Color(0xb8d4ff).lerp(new THREE.Color(0xfff4db), dayFactor)
+        : new THREE.Color(0xb2cff5).lerp(new THREE.Color(0xfff4db), dayFactor)
     );
-    this.hemiLight.intensity = this.currentRegion?.biome === 'citadel' ? 1.1 : 0.78 + dayFactor * 0.42;
-    this.hemiLight.color.copy(this.currentRegion?.biome === 'citadel' ? new THREE.Color(0xa6a1de) : horCol);
+    this.hemiLight.intensity = this.currentRegion?.biome === 'citadel' ? 0.92 : 0.58 + dayFactor * 0.34;
+    this.hemiLight.color.copy(this.currentRegion?.biome === 'citadel' ? new THREE.Color(0x9a96d6) : horCol);
     this.hemiLight.groundColor.setHex(
-      this.currentRegion?.biome === 'citadel' ? 0x454a6d : this.currentRegion?.biome === 'snow' ? 0x8ea9c4 : 0x62854d
+      this.currentRegion?.biome === 'citadel' ? 0x303452 : this.currentRegion?.biome === 'snow' ? 0x7392b3 : 0x425e36
     );
 
     if (this.scene.fog && this.scene.fog instanceof THREE.Fog) {
