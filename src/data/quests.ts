@@ -1,0 +1,178 @@
+import type { QuestDef } from '../types/game';
+
+export const QUESTS: QuestDef[] = [
+  {
+    id: 'mq_1_slimes',
+    title: 'O Despertar das Sombras',
+    kind: 'main',
+    region: 'aethelgard',
+    giverNpcId: 'king_aldric',
+    desc: 'Derrote 5 monstros na Floresta Sussurrante ao norte da Vila Aurora.',
+    targetType: 'kill',
+    required: 5,
+    rewardXp: 120,
+    rewardGold: 90,
+    rewardItemId: 'wpn_forest',
+    nextQuestId: 'mq_2_king_slime',
+    startDialogue: [
+      { speaker: 'Rei Aldric', role: 'Soberano de Aethelgard', text: 'As estrelas escureceram nesta madrugada. O Dragão do Eclipse, Malakor, começou a romper o selo ancestral.' },
+      { speaker: 'Rei Aldric', role: 'Soberano de Aethelgard', text: 'Nossos batedores relatam monstros invadindo a estrada norte. Derrote 5 criaturas para proteger a vila!' },
+    ],
+    completeDialogue: [
+      { speaker: 'Rei Aldric', role: 'Soberano de Aethelgard', text: 'Excelente trabalho! Sua força lembra os lendários Guardiões da Aurora.' },
+    ],
+  },
+  {
+    id: 'mq_2_king_slime',
+    title: 'A Coroa Esmeralda',
+    kind: 'main',
+    region: 'aethelgard',
+    giverNpcId: 'king_aldric',
+    desc: 'Derrote o chefe Rei Slime Esmeralda no extremo norte de Aethelgard.',
+    targetType: 'boss',
+    targetId: 'boss_slime',
+    required: 1,
+    rewardXp: 280,
+    rewardGold: 200,
+    rewardItemId: 'arm_silver',
+    nextQuestId: 'mq_3_sylvara',
+    startDialogue: [
+      { speaker: 'Rei Aldric', role: 'Soberano de Aethelgard', text: 'O Rei Slime Esmeralda absorveu o Primeiro Fragmento da Luz. Enfrente-o na arena ao norte!' },
+      { speaker: 'Rei Aldric', role: 'Soberano de Aethelgard', text: 'Depois disso, cruze o portal leste rumo ao Bosque Dourado de Solária.' },
+    ],
+    completeDialogue: [
+      { speaker: 'Rei Aldric', role: 'Soberano de Aethelgard', text: 'Você recuperou o Fragmento da Floresta! Viaje para o Bosque de Solária pelo portal a leste ou pelo Mapa.' },
+    ],
+  },
+  {
+    id: 'mq_3_sylvara',
+    title: 'Ruínas da Rainha Aranha',
+    kind: 'main',
+    region: 'solaria',
+    giverNpcId: 'thalia_ranger',
+    desc: 'Derrote a Rainha Aranha Sylvara nas ruínas do Bosque de Solária.',
+    targetType: 'boss',
+    targetId: 'boss_sylvara',
+    required: 1,
+    rewardXp: 460,
+    rewardGold: 320,
+    rewardItemId: 'wpn_solaria',
+    nextQuestId: 'mq_4_glacius',
+    startDialogue: [
+      { speaker: 'Thalía', role: 'Guardiã das Folhas', text: 'Sylvara teceu sua teia sombria sobre o Segundo Fragmento. Liberte Solária!' },
+    ],
+    completeDialogue: [
+      { speaker: 'Thalía', role: 'Guardiã das Folhas', text: 'O bosque respira novamente! Siga agora para as Montanhas de Geada de Borealis.' },
+    ],
+  },
+  {
+    id: 'mq_4_glacius',
+    title: 'O Dragão de Cristal',
+    kind: 'main',
+    region: 'borealis',
+    giverNpcId: 'freya_mage',
+    desc: 'Derrote o Dragão Glacius no cume das Montanhas de Borealis.',
+    targetType: 'boss',
+    targetId: 'boss_glacius',
+    required: 1,
+    rewardXp: 700,
+    rewardGold: 480,
+    rewardItemId: 'arm_frost',
+    nextQuestId: 'mq_5_ignarok',
+    startDialogue: [
+      { speaker: 'Arquimaga Freya', role: 'Sábia do Norte', text: 'A nevasca uiva de fúria... Glacius perdeu o controle diante da magia do Eclipse. Derrube-o e purifique o gelo!' },
+    ],
+    completeDialogue: [
+      { speaker: 'Arquimaga Freya', role: 'Sábia do Norte', text: 'Incrível! Apenas a Chama de Ignis resta antes do confronto final em Eternia.' },
+    ],
+  },
+  {
+    id: 'mq_5_ignarok',
+    title: 'Coração da Cratera',
+    kind: 'main',
+    region: 'ignis',
+    giverNpcId: 'kairo_sage',
+    desc: 'Derrote o Wyrm Ignarok na cratera do Deserto de Ignis.',
+    targetType: 'boss',
+    targetId: 'boss_ignarok',
+    required: 1,
+    rewardXp: 1000,
+    rewardGold: 650,
+    rewardItemId: 'wpn_ignis',
+    nextQuestId: 'mq_6_malakor',
+    startDialogue: [
+      { speaker: 'Sábio Kairo', role: 'Guardião das Cinzas', text: 'O selo vulcânico arde! Derrote o Wyrm Ignarok e abra o caminho para a Cidadela Sombria de Eternia!' },
+    ],
+    completeDialogue: [
+      { speaker: 'Sábio Kairo', role: 'Guardião das Cinzas', text: 'Todos os fragmentos brilham novamente. Chegou a hora de enfrentar Malakor em Eternia!' },
+    ],
+  },
+  {
+    id: 'mq_6_malakor',
+    title: 'O Eclipse Eterno',
+    kind: 'main',
+    region: 'eternia',
+    giverNpcId: 'selene_guardian',
+    desc: 'Derrote Malakor, o Dragão do Eclipse, e salve o reino de Eternia!',
+    targetType: 'boss',
+    targetId: 'boss_malakor',
+    required: 1,
+    rewardXp: 2000,
+    rewardGold: 1500,
+    rewardItemId: 'wpn_eternia',
+    startDialogue: [
+      { speaker: 'Guardiã Selene', role: 'Oráculo de Eternia', text: 'Você reuniu a luz de quatro mundos! O Trono do Eclipse aguarda ao norte.' },
+      { speaker: 'Guardiã Selene', role: 'Oráculo de Eternia', text: 'Derrube Malakor e devolva a aurora eterna ao nosso lar!' },
+    ],
+    completeDialogue: [
+      { speaker: 'Guardiã Selene', role: 'Oráculo de Eternia', text: 'O Eclipse foi quebrado! Seu nome viverá para sempre em Legends of Eternia!' },
+    ],
+  },
+  // Side Quests
+  {
+    id: 'sq_1_chests',
+    title: 'Tesouros Perdidos',
+    kind: 'side',
+    region: 'aethelgard',
+    giverNpcId: 'lumina_herb',
+    desc: 'Abra 2 baús escondidos espalhados pelo mundo.',
+    targetType: 'chest',
+    required: 2,
+    rewardXp: 140,
+    rewardGold: 130,
+    rewardItemId: 'pot_hp_big',
+    startDialogue: [
+      { speaker: 'Lúmina', role: 'Botânica da Vila', text: 'Ouvi rumores de baús esquecidos perto das florestas e margens do rio. Traga notícias se encontrar dois!' },
+    ],
+    completeDialogue: [
+      { speaker: 'Lúmina', role: 'Botânica da Vila', text: 'Que sorte! Aqui está uma recompensa especial para sua aventura.' },
+    ],
+  },
+  {
+    id: 'sq_2_wolves',
+    title: 'Caçada na Neve',
+    kind: 'side',
+    region: 'borealis',
+    giverNpcId: 'bjorn_hunter',
+    desc: 'Elimine 6 monstros em Borealis para proteger os viajantes.',
+    targetType: 'kill',
+    required: 6,
+    rewardXp: 320,
+    rewardGold: 260,
+    rewardItemId: 'acc_ruby',
+    startDialogue: [
+      { speaker: 'Bjorn', role: 'Patrulheiro Polar', text: 'As feras da neve estão bloqueando nossa rota de suprimentos. Ajude-me a afastar 6 delas!' },
+    ],
+    completeDialogue: [
+      { speaker: 'Bjorn', role: 'Patrulheiro Polar', text: 'Os caminhos estão seguros outra vez. Tome este colar como agradecimento!' },
+    ],
+  },
+];
+
+export const QUEST_MAP: Record<string, QuestDef> = Object.fromEntries(QUESTS.map((q) => [q.id, q]));
+
+export const INTRO_CUTSCENE = [
+  { speaker: 'Narrador', role: 'Crônicas de Eternia', text: 'Há mil anos, a Estrela Primordial dividiu sua luz em cinco reinos para manter o mundo em harmonia.' },
+  { speaker: 'Narrador', role: 'Crônicas de Eternia', text: 'Mas nesta noite, Malakor — o Dragão do Eclipse — rasgou os céus e lançou monstros sobre Aethelgard.' },
+  { speaker: 'Rei Aldric', role: 'Vila Aurora', text: 'Herói! Fale comigo na praça da vila. O destino de Eternia está em suas mãos!' },
+];
