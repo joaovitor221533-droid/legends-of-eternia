@@ -24,12 +24,12 @@ export function getTerrainHeight(region: RegionDef, x: number, z: number): numbe
     h *= 0.35;
   }
 
-  // Flatten village plateau (wider for expanded Vila Aurora city!)
+  // Flatten village plateau (wide dry terrace so every building, tower, and stall rests on firm ground above water!)
   const isExpandedCity = region.biome === 'forest';
   const dvx = x - region.villageCenter[0];
   const dvz = z - region.villageCenter[1];
   const dVillage = Math.hypot(dvx, dvz);
-  const villageFlat = 1 - smoothstep(isExpandedCity ? 34 : 15, isExpandedCity ? 48 : 26, dVillage);
+  const villageFlat = 1 - smoothstep(isExpandedCity ? 38 : 18, isExpandedCity ? 52 : 28, dVillage);
   h = h * (1 - villageFlat) + 0.1 * villageFlat;
 
   // Flatten boss arena
@@ -46,13 +46,21 @@ export function getTerrainHeight(region: RegionDef, x: number, z: number): numbe
     h = h * (1 - roadFlat * 0.88) + 0.14 * (roadFlat * 0.88);
   }
 
-  // River bed across southern valley (shifted south in forest so expanded Vila Aurora sits on dry ground!)
+  // River bed across southern valley (kept cleanly south of town watchtowers & market promenade!)
   if (region.biome === 'forest' || region.biome === 'autumn') {
     const riverZ = (region.biome === 'forest' ? 40 : 22) + Math.sin(x * 0.06) * 6;
     const dRiver = Math.abs(z - riverZ);
     const bridgeMask = 1 - smoothstep(4.5, 8.5, Math.abs(x));
     const riverCut = (1 - smoothstep(3.2, 8.5, dRiver)) * (1 - bridgeMask * 0.92);
-    h -= riverCut * 2.2;
+    const townGuard =
+      region.biome === 'forest'
+        ? Math.abs(x) < 35
+          ? smoothstep(32.0, 37.5, z)
+          : 1.0
+        : Math.abs(x) < 22
+          ? smoothstep(14.5, 20.0, z)
+          : 1.0;
+    h -= riverCut * 2.2 * townGuard;
 
     // Scenic Lago da Aurora basin connected to the eastern river in Vale de Aethelgard
     if (region.biome === 'forest') {

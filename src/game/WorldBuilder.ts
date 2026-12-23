@@ -376,7 +376,10 @@ export class WorldBuilder {
           emissive: opts.emissive,
           emissiveIntensity: opts.emissiveIntensity,
         });
-        const y = getTerrainHeight(region, x, z) + (opts.yOffset ?? 0);
+        const rawY = getTerrainHeight(region, x, z);
+        const isStructure = /watchtower|tower_|bell_tower|market_|house_|inn\.glb|blacksmith|mill\.glb|gazebo|well\.glb/.test(url);
+        const minDryY = isStructure && opts.yOffset === undefined ? region.waterLevel + 0.52 : -Infinity;
+        const y = Math.max(rawY, minDryY) + (opts.yOffset ?? 0);
         const rotY = opts.rotY ?? 0;
         inst.root.position.set(x, y, z);
         inst.root.rotation.y = 0;
@@ -519,10 +522,10 @@ export class WorldBuilder {
         place('/models/world/tower_large.glb', 9.5, -26.5, { targetHeight: 15.0, rotY: -0.1, autoBox: 0.92, tint: 0xe3e9f2 }),
         place('/models/world/tower_pointy.glb', -33.0, -22.0, { targetHeight: 15.5, rotY: 0, autoBox: 0.92, tint: 0xdce7ef }),
         place('/models/world/tower_pointy.glb', 33.0, -22.0, { targetHeight: 15.5, rotY: 0, autoBox: 0.92, tint: 0xdce7ef }),
-        place('/models/world/watchtower.glb', -18.5, 31.5, { targetHeight: 10.5, rotY: 0.3, autoBox: 0.92 }),
-        place('/models/world/watchtower.glb', 18.5, 31.5, { targetHeight: 10.5, rotY: -0.3, autoBox: 0.92 }),
-        place('/models/world/watchtower.glb', -29.0, -34.0, { targetHeight: 10.5, rotY: 0.2, autoBox: 0.92 }),
-        place('/models/world/watchtower.glb', 29.0, -34.0, { targetHeight: 10.5, rotY: -0.2, autoBox: 0.92 }),
+        place('/models/world/watchtower.glb', -18.5, 27.5, { targetHeight: 10.5, rotY: 0.3, autoBox: 0.92 }),
+        place('/models/world/watchtower.glb', 18.5, 27.5, { targetHeight: 10.5, rotY: -0.3, autoBox: 0.92 }),
+        place('/models/world/watchtower.glb', -30.0, -28.5, { targetHeight: 10.5, rotY: 0.2, autoBox: 0.92 }),
+        place('/models/world/watchtower.glb', 30.0, -28.5, { targetHeight: 10.5, rotY: -0.2, autoBox: 0.92 }),
 
         // --- North City Wall & Gatehouse ---
         place('/models/world/wall_entrance.glb', 0, -22, { targetHeight: 10.8, tint: 0xe6dfd0 }),
@@ -530,18 +533,18 @@ export class WorldBuilder {
           place('/models/world/wall_bricks.glb', wx, -22, { targetHeight: 7.4, tint: 0xe6dfd0, autoBox: 0.98 })
         ),
 
-        // --- Market Stalls (8 total, plaza + southern market boulevard) ---
+        // --- Market Stalls (8 total, plaza + dry southern market promenade) ---
         place('/models/world/market_1.glb', -9.5, -8.5, { targetHeight: 3.4, rotY: 0.85, autoBox: 0.94 }),
         place('/models/world/market_2.glb', 9.5, -8.5, { targetHeight: 3.4, rotY: -0.85, autoBox: 0.94 }),
         place('/models/world/market_1.glb', -9.5, 6.0, { targetHeight: 3.4, rotY: 2.2, autoBox: 0.94 }),
         place('/models/world/market_2.glb', 10.5, 7.5, { targetHeight: 3.4, rotY: -2.1, autoBox: 0.94 }),
-        place('/models/world/market_1.glb', -11.5, 22.0, { targetHeight: 3.4, rotY: 1.55, autoBox: 0.94 }),
-        place('/models/world/market_2.glb', 11.5, 22.0, { targetHeight: 3.4, rotY: -1.55, autoBox: 0.94 }),
-        place('/models/world/market_1.glb', -11.5, 29.0, { targetHeight: 3.4, rotY: 1.45, autoBox: 0.94 }),
-        place('/models/world/market_2.glb', 11.5, 29.0, { targetHeight: 3.4, rotY: -1.45, autoBox: 0.94 }),
+        place('/models/world/market_1.glb', -11.2, 19.5, { targetHeight: 3.4, rotY: 1.55, autoBox: 0.94 }),
+        place('/models/world/market_2.glb', 11.2, 19.5, { targetHeight: 3.4, rotY: -1.55, autoBox: 0.94 }),
+        place('/models/world/market_1.glb', -11.2, 26.5, { targetHeight: 3.4, rotY: 1.45, autoBox: 0.94 }),
+        place('/models/world/market_2.glb', 11.2, 26.5, { targetHeight: 3.4, rotY: -1.45, autoBox: 0.94 }),
 
         // --- Village Props (all with active colliders) ---
-        place('/models/world/gazebo.glb', 14.5, 16.5, { targetHeight: 5.2, rotY: 0, autoBox: 0.9 }),
+        place('/models/world/gazebo.glb', 15.5, 15.5, { targetHeight: 5.2, rotY: 0, autoBox: 0.9 }),
         place('/models/world/well.glb', -14.5, 16.5, { targetHeight: 2.8, rotY: 0.4, colliderR: 1.25 }),
         place('/models/world/bonfire.glb', 6.5, 4.5, { targetHeight: 1.15, colliderR: 0.85 }),
         place('/models/world/cart.glb', 6.5, -14.5, { targetHeight: 2.0, rotY: 0.5, autoBox: 0.94 }),
